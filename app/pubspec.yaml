@@ -34,6 +34,10 @@ dependencies:
   image_picker: ^1.1.2
   flutter_local_notifications: ^19.0.0
 
+dependency_overrides:
+  # image (used by pdf) needs ZLibDecoder.decodeLazy from a newer archive
+  archive: ^4.0.10
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
