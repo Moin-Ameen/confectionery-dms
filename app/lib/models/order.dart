@@ -2,21 +2,27 @@ import 'base_model.dart';
 
 class OrderStatus {
   static const pending = 'pending'; // booked, waiting approval
-  static const approved = 'approved'; // approved, waiting load sheet
+  static const approved = 'approved'; // approved, waiting invoice
+  static const invoiced = 'invoiced'; // invoice made (posted to khata), waiting dispatch
+  static const dispatched = 'dispatched'; // on salesman's van (load sheet)
+  static const delivered = 'delivered'; // delivered to shop (final)
   static const rejected = 'rejected';
-  static const loaded = 'loaded'; // on salesman's van
-  static const delivered = 'delivered'; // invoiced
-  static const cancelled = 'cancelled'; // shop refused at delivery
+  static const cancelled = 'cancelled'; // shop refused the whole invoice
+  static const loaded = 'loaded'; // legacy (old builds) – treated like dispatched without invoice
 
-  static const all = [pending, approved, loaded, delivered, rejected, cancelled];
+  static const all = [pending, approved, invoiced, dispatched, delivered, rejected, cancelled];
+
+  /// Statuses where the invoice exists and is posted to the shop khata.
+  static const billed = [invoiced, dispatched, delivered];
 }
 
 class OrderItem {
   String productId;
   int qty; // pieces
   int freeQty; // scheme free pieces
-  double rate; // per piece TP
+  double rate; // per piece (TP or booker-adjusted)
   double discountPct;
+  double listRate; // TP at the time of booking (to show rate changes)
 
   OrderItem({
     required this.productId,
@@ -24,14 +30,17 @@ class OrderItem {
     this.freeQty = 0,
     this.rate = 0,
     this.discountPct = 0,
-  });
+    double? listRate,
+  }) : listRate = listRate ?? rate;
+
+  bool get rateChanged => (rate - listRate).abs() > 0.0001;
 
   double get gross => qty * rate;
   double get discount => gross * discountPct / 100;
   double get amount => gross - discount;
 
   OrderItem copy() =>
-      OrderItem(productId: productId, qty: qty, freeQty: freeQty, rate: rate, discountPct: discountPct);
+      OrderItem(productId: productId, qty: qty, freeQty: freeQty, rate: rate, discountPct: discountPct, listRate: listRate);
 
   Map<String, dynamic> toMap() => {
         'productId': productId,
@@ -39,6 +48,7 @@ class OrderItem {
         'freeQty': freeQty,
         'rate': rate,
         'discountPct': discountPct,
+        'listRate': listRate,
       };
 
   factory OrderItem.fromMap(Map<String, dynamic> m) => OrderItem(
@@ -47,6 +57,7 @@ class OrderItem {
         freeQty: toI(m['freeQty']),
         rate: toD(m['rate']),
         discountPct: toD(m['discountPct']),
+        listRate: m['listRate'] == null ? null : toD(m['listRate']),
       );
 }
 
@@ -88,6 +99,7 @@ class SaleOrder implements BaseModel {
   String loadSheetId;
   int invoiceNo;
   DateTime? invoicedAt;
+  DateTime? deliveredAt;
   List<EditLog> editLog;
 
   SaleOrder({
@@ -111,6 +123,7 @@ class SaleOrder implements BaseModel {
     this.loadSheetId = '',
     this.invoiceNo = 0,
     this.invoicedAt,
+    this.deliveredAt,
     List<EditLog>? editLog,
   })  : date = date ?? DateTime.now(),
         items = items ?? [],
@@ -121,7 +134,8 @@ class SaleOrder implements BaseModel {
   double get itemDiscount => items.fold(0, (s, i) => s + i.discount);
   double get net => gross - itemDiscount - extraDiscount;
   int get totalPieces => items.fold(0, (s, i) => s + i.qty + i.freeQty);
-  bool get isInvoiced => status == OrderStatus.delivered;
+  bool get isInvoiced => OrderStatus.billed.contains(status);
+  bool get rateChanged => items.any((i) => i.rateChanged);
 
   @override
   Map<String, dynamic> toMap() => {
@@ -145,6 +159,7 @@ class SaleOrder implements BaseModel {
         'loadSheetId': loadSheetId,
         'invoiceNo': invoiceNo,
         'invoicedAt': invoicedAt?.toIso8601String(),
+        'deliveredAt': deliveredAt?.toIso8601String(),
         'editLog': editLog.map((e) => e.toMap()).toList(),
       };
 
@@ -169,6 +184,7 @@ class SaleOrder implements BaseModel {
         loadSheetId: toS(m['loadSheetId']),
         invoiceNo: toI(m['invoiceNo']),
         invoicedAt: toDtN(m['invoicedAt']),
+        deliveredAt: toDtN(m['deliveredAt']),
         editLog: toMapList(m['editLog']).map(EditLog.fromMap).toList(),
       );
 }

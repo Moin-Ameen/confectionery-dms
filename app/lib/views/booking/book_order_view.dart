@@ -13,6 +13,8 @@ import '../../models/shop.dart';
 import '../../models/user.dart';
 import '../shell/shell_page.dart';
 import '../widgets/common.dart';
+import '../widgets/product_image.dart';
+import 'credit_history_sheet.dart';
 
 /// Booker order booking (also used to edit a pending order).
 class BookOrderView extends StatefulWidget {
@@ -29,6 +31,7 @@ enum _Unit { pcs, box, ctn }
 class _BookOrderViewState extends State<BookOrderView> {
   String _shopId = '';
   final Map<String, int> _cart = {}; // productId -> pieces
+  final Map<String, double> _rates = {}; // productId -> adjusted rate (only when changed)
   String _q = '';
   _Unit _unit = _Unit.box;
   final _notes = TextEditingController();
@@ -41,6 +44,7 @@ class _BookOrderViewState extends State<BookOrderView> {
     if (widget.editOrder != null) {
       for (final i in widget.editOrder!.items) {
         _cart[i.productId] = i.qty;
+        if (i.rateChanged) _rates[i.productId] = i.rate;
       }
       _notes.text = widget.editOrder!.notes;
     }
@@ -52,7 +56,7 @@ class _BookOrderViewState extends State<BookOrderView> {
     final out = <OrderItem>[];
     _cart.forEach((pid, q) {
       final p = inv.product(pid);
-      if (p != null && q > 0) out.add(oc.buildItem(p, q));
+      if (p != null && q > 0) out.add(oc.buildItem(p, q, rate: _rates[pid]));
     });
     return out;
   }
@@ -116,6 +120,7 @@ class _BookOrderViewState extends State<BookOrderView> {
       } else {
         setState(() {
           _cart.clear();
+          _rates.clear();
           _notes.clear();
           _shopId = '';
         });
@@ -160,8 +165,28 @@ class _BookOrderViewState extends State<BookOrderView> {
                         if (widget.editOrder == null) const Icon(Icons.swap_horiz_rounded, color: Colors.white70),
                       ]),
                       const Gap(8),
-                      Text('Khata ${shop.khataNo} · ${shops.routeName(shop.routeId)}',
-                          style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                      Row(children: [
+                        Expanded(
+                          child: Text('Khata ${shop.khataNo} · ${shops.routeName(shop.routeId)}',
+                              style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                        ),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => showShopCreditHistory(context, shop.id),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(Icons.history_rounded, color: Colors.white, size: 15),
+                              SizedBox(width: 4),
+                              Text('Credit history', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+                            ]),
+                          ),
+                        ),
+                      ]),
                       const Gap(10),
                       Row(children: [
                         _mini('Outstanding', money(cc.outstanding)),
@@ -261,9 +286,40 @@ class _BookOrderViewState extends State<BookOrderView> {
         ]),
       );
 
+  Future<void> _editRate(Product p, OrderController oc) async {
+    final min = oc.minRate(p);
+    final current = _rates[p.id] ?? p.tp;
+    final v = await promptText(
+      context,
+      'Rate for ${p.name}',
+      hint: 'TP ${num2(p.tp)} · lowest allowed ${num2(min)}',
+      initial: current.toStringAsFixed(2),
+      number: true,
+    );
+    if (v == null || !mounted) return;
+    final r = double.tryParse(v);
+    if (r == null || r <= 0) {
+      showSnack(context, 'Enter a valid rate', error: true);
+      return;
+    }
+    if (r + 0.0001 < min) {
+      showSnack(context, 'Lowest rate you can give is ${num2(min)} (TP ${num2(p.tp)})', error: true);
+      return;
+    }
+    setState(() {
+      if ((r - p.tp).abs() < 0.0001) {
+        _rates.remove(p.id);
+      } else {
+        _rates[p.id] = r;
+      }
+    });
+  }
+
   Widget _productRow(Product p, InventoryController inv, OrderController oc, ShopController shops) {
     final q = _cart[p.id] ?? 0;
-    final item = q > 0 ? oc.buildItem(p, q) : null;
+    final item = q > 0 ? oc.buildItem(p, q, rate: _rates[p.id]) : null;
+    final rate = _rates[p.id] ?? p.tp;
+    final changedRate = _rates.containsKey(p.id);
     final stock = inv.warehouseQty(p.id);
     final hasScheme = shops.schemes.any((s) => s.active && (s.productId.isEmpty || s.productId == p.id));
     return AnimatedContainer(
@@ -274,6 +330,8 @@ class _BookOrderViewState extends State<BookOrderView> {
       ),
       child: AppCard(
         child: Row(children: [
+          ProductThumb(imageId: p.imageId, name: p.name, size: 50),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
@@ -283,8 +341,36 @@ class _BookOrderViewState extends State<BookOrderView> {
                   const Icon(Icons.local_offer_rounded, size: 14, color: AppColors.green),
                 ],
               ]),
-              Text('TP ${num2(p.tp)} · Stock ${p.packLabel(stock)}',
-                  style: TextStyle(fontSize: 12, color: stock <= 0 ? AppColors.red : AppColors.muted)),
+              Row(children: [
+                InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => _editRate(p, oc),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: (changedRate ? AppColors.purple : AppColors.blue).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Text(changedRate ? 'Rate ${num2(rate)}' : 'TP ${num2(p.tp)}',
+                          style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: changedRate ? AppColors.purple : AppColors.navy)),
+                      const SizedBox(width: 3),
+                      Icon(Icons.edit_rounded, size: 12, color: changedRate ? AppColors.purple : AppColors.navy),
+                    ]),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text('Stock ${p.packLabel(stock)}',
+                      style: TextStyle(fontSize: 12, color: stock <= 0 ? AppColors.red : AppColors.muted),
+                      overflow: TextOverflow.ellipsis),
+                ),
+              ]),
+              if (changedRate)
+                Text('TP ${num2(p.tp)} → ${num2(rate)}', style: const TextStyle(fontSize: 11, color: AppColors.purple)),
               if (item != null)
                 Text(
                   '${p.packLabel(q)}${item.freeQty > 0 ? ' + ${item.freeQty} free' : ''}'

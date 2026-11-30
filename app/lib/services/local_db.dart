@@ -24,10 +24,11 @@ class Col {
   static const vouchers = 'vouchers';
   static const pings = 'pings';
   static const logs = 'activity_logs';
+  static const alerts = 'alerts';
 
   static const all = [
     users, companies, products, stockMoves, purchases, routes, shops, schemes, orders,
-    loadSheets, returns, recoveries, slips, accounts, vouchers, pings, logs,
+    loadSheets, returns, recoveries, slips, accounts, vouchers, pings, logs, alerts,
   ];
 }
 

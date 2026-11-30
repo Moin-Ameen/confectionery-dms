@@ -94,3 +94,58 @@ class ActivityLog implements BaseModel {
         time: toDt(m['time']),
       );
 }
+
+/// Raised on the field phone when a booker / salesman stays in one place (not a shop) too long.
+class GpsAlert implements BaseModel {
+  @override
+  final String id;
+  String userId;
+  String type; // idle
+  double lat;
+  double lng;
+  DateTime from;
+  DateTime to;
+  int minutes;
+  bool seen;
+  String seenBy;
+
+  GpsAlert({
+    required this.id,
+    required this.userId,
+    this.type = 'idle',
+    required this.lat,
+    required this.lng,
+    required this.from,
+    required this.to,
+    this.minutes = 0,
+    this.seen = false,
+    this.seenBy = '',
+  });
+
+  @override
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'userId': userId,
+        'type': type,
+        'lat': lat,
+        'lng': lng,
+        'from': from.toIso8601String(),
+        'to': to.toIso8601String(),
+        'minutes': minutes,
+        'seen': seen,
+        'seenBy': seenBy,
+      };
+
+  factory GpsAlert.fromMap(Map<String, dynamic> m) => GpsAlert(
+        id: toS(m['id']),
+        userId: toS(m['userId']),
+        type: toS(m['type']).isEmpty ? 'idle' : toS(m['type']),
+        lat: toD(m['lat']),
+        lng: toD(m['lng']),
+        from: toDt(m['from']),
+        to: toDt(m['to']),
+        minutes: toI(m['minutes']),
+        seen: m['seen'] == true,
+        seenBy: toS(m['seenBy']),
+      );
+}

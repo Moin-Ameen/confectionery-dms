@@ -94,6 +94,7 @@ class _UserFormState extends State<UserForm> {
   final _target = TextEditingController();
   final _cSale = TextEditingController();
   final _cRec = TextEditingController();
+  final _maxRate = TextEditingController();
 
   @override
   void initState() {
@@ -107,6 +108,7 @@ class _UserFormState extends State<UserForm> {
     _target.text = u.monthlyTarget == 0 ? '' : u.monthlyTarget.toStringAsFixed(0);
     _cSale.text = u.commissionSalePct == 0 ? '' : '${u.commissionSalePct}';
     _cRec.text = u.commissionRecoveryPct == 0 ? '' : '${u.commissionRecoveryPct}';
+    _maxRate.text = u.maxRateDiscountPct == 0 ? '' : '${u.maxRateDiscountPct}';
     if (!u.customPermissions) u.permissions = defaultPermissions(u.role);
   }
 
@@ -118,6 +120,7 @@ class _UserFormState extends State<UserForm> {
     u.monthlyTarget = double.tryParse(_target.text) ?? 0;
     u.commissionSalePct = double.tryParse(_cSale.text) ?? 0;
     u.commissionRecoveryPct = double.tryParse(_cRec.text) ?? 0;
+    u.maxRateDiscountPct = (double.tryParse(_maxRate.text) ?? 0).clamp(0, 100).toDouble();
     // custom only if different from role defaults
     final def = defaultPermissions(u.role);
     u.customPermissions = !(u.permissions.length == def.length && u.permissions.containsAll(def));
@@ -202,6 +205,17 @@ class _UserFormState extends State<UserForm> {
             const Gap(),
             Expanded(child: NumField(_cRec, 'Commission on recovery %')),
           ]),
+          if (isOwnerEditing) ...[
+            const Gap(),
+            TextField(
+              controller: _maxRate,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Max rate reduction below TP (%)',
+                helperText: 'e.g. 3 = can sell down to 3% below TP · empty / 0 = must sell at TP',
+              ),
+            ),
+          ],
         ],
         SwitchListTile(
           contentPadding: EdgeInsets.zero,

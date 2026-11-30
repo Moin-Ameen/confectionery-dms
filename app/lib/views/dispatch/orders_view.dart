@@ -21,18 +21,61 @@ class OrdersView extends StatelessWidget {
   static const _tabs = [
     (OrderStatus.pending, 'Pending'),
     (OrderStatus.approved, 'Approved'),
-    (OrderStatus.loaded, 'On van'),
-    (OrderStatus.delivered, 'Invoiced'),
-    ('closed', 'Rejected'),
+    (OrderStatus.invoiced, 'Invoiced'),
+    (OrderStatus.dispatched, 'On van'),
+    (OrderStatus.delivered, 'Delivered'),
+    ('closed', 'Rejected / returned'),
   ];
 
   @override
   Widget build(BuildContext context) {
     final oc = context.watch<OrderController>();
+    final auth = context.watch<AuthController>();
     final orders = oc.visibleOrders;
-    List<SaleOrder> of(String s) => s == 'closed'
-        ? orders.where((o) => o.status == OrderStatus.rejected || o.status == OrderStatus.cancelled).toList()
-        : orders.where((o) => o.status == s).toList();
+    List<SaleOrder> of(String s) {
+      if (s == 'closed') {
+        return orders.where((o) => o.status == OrderStatus.rejected || o.status == OrderStatus.cancelled).toList();
+      }
+      if (s == OrderStatus.dispatched) {
+        return orders.where((o) => o.status == OrderStatus.dispatched || o.status == OrderStatus.loaded).toList();
+      }
+      return orders.where((o) => o.status == s).toList();
+    }
+
+    final canApprove = auth.can(Scr.orders, PermAction.approve);
+    final canInvoice = canApprove || auth.can(Scr.loadSheets, PermAction.add);
+
+    Widget? header(String status, List<SaleOrder> list) {
+      if (list.isEmpty) return null;
+      if (status == OrderStatus.pending && canApprove) {
+        return FilledButton.icon(
+          icon: const Icon(Icons.done_all_rounded),
+          label: Text('Approve all (${list.length})'),
+          onPressed: () async {
+            final ok = await confirmDialog(context, 'Approve all',
+                'Approve all ${list.length} pending orders? Orders over the credit limit are skipped (approve them one by one).');
+            if (!ok) return;
+            final (done, skipped) = await oc.approveAll();
+            if (context.mounted) {
+              showSnack(context, '$done approved${skipped > 0 ? ' · $skipped skipped (credit limit)' : ''}');
+            }
+          },
+        );
+      }
+      if (status == OrderStatus.approved && canInvoice) {
+        return FilledButton.icon(
+          icon: const Icon(Icons.receipt_long_rounded),
+          label: Text('Make invoices for all (${list.length})'),
+          onPressed: () async {
+            final ok = await confirmDialog(context, 'Make invoices', 'Create invoices for ${list.length} approved orders? They will post to shop khata.');
+            if (!ok) return;
+            final n = await oc.invoiceAll(list);
+            if (context.mounted) showSnack(context, '$n invoices created – ready for dispatch');
+          },
+        );
+      }
+      return null;
+    }
 
     return DefaultTabController(
       length: _tabs.length,
@@ -44,7 +87,7 @@ class OrdersView extends StatelessWidget {
           tabs: [for (final t in _tabs) Tab(text: '${t.$2} (${of(t.$1).length})')],
         ),
         body: TabBarView(children: [
-          for (final t in _tabs) _OrderList(list: of(t.$1)),
+          for (final t in _tabs) _OrderList(list: of(t.$1), header: header(t.$1, of(t.$1))),
         ]),
       ),
     );
@@ -53,16 +96,21 @@ class OrdersView extends StatelessWidget {
 
 class _OrderList extends StatelessWidget {
   final List<SaleOrder> list;
-  const _OrderList({required this.list});
+  final Widget? header;
+  const _OrderList({required this.list, this.header});
 
   @override
   Widget build(BuildContext context) {
     if (list.isEmpty) return const EmptyState(icon: Icons.receipt_long_outlined, text: 'No orders here');
+    final extra = header == null ? 0 : 1;
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      itemCount: list.length,
+      itemCount: list.length + extra,
       separatorBuilder: (_, __) => const SizedBox(height: 10),
-      itemBuilder: (_, i) => OrderCard(order: list[i]).entrance(i),
+      itemBuilder: (_, i) {
+        if (header != null && i == 0) return header!;
+        return OrderCard(order: list[i - extra]).entrance(i);
+      },
     );
   }
 }
@@ -96,14 +144,15 @@ class OrderCard extends StatelessWidget {
           ),
           Text(money(o.net), style: const TextStyle(fontWeight: FontWeight.w700)),
         ]),
-        if (o.creditHold || o.creditOverridden || o.editLog.isNotEmpty) ...[
+        if (o.creditHold || o.creditOverridden || o.editLog.isNotEmpty || o.rateChanged) ...[
           const Gap(6),
           Align(
             alignment: Alignment.centerLeft,
             child: Wrap(spacing: 6, runSpacing: 4, children: [
               if (o.creditHold) const StatusChip('credit limit – override needed', color: AppColors.red),
               if (o.creditOverridden) const StatusChip('limit overridden', color: AppColors.purple),
-              if (o.editLog.isNotEmpty) const StatusChip('edited at delivery', color: AppColors.amber),
+              if (o.rateChanged) const StatusChip('rate changed', color: AppColors.purple),
+              if (o.editLog.isNotEmpty) const StatusChip('returned at delivery', color: AppColors.amber),
             ]),
           ),
         ],
@@ -195,6 +244,12 @@ class OrderDetailView extends StatelessWidget {
                       '${i.discountPct > 0 ? ' · ${num2(i.discountPct)}% off' : ''}',
                       style: const TextStyle(fontSize: 12, color: AppColors.muted),
                     ),
+                    if (i.rateChanged)
+                      Text(
+                        'Rate changed: TP ${num2(i.listRate)} → ${num2(i.rate)} '
+                        '(${((i.listRate - i.rate) / (i.listRate == 0 ? 1 : i.listRate) * 100).toStringAsFixed(1)}% less)',
+                        style: const TextStyle(fontSize: 12, color: AppColors.purple, fontWeight: FontWeight.w600),
+                      ),
                   ]),
                 ),
                 Text(num0(i.amount), style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -211,7 +266,7 @@ class OrderDetailView extends StatelessWidget {
         ),
         if (o.notes.isNotEmpty) ...[const SectionTitle('Notes'), AppCard(child: Text(o.notes))],
         if (o.editLog.isNotEmpty) ...[
-          const SectionTitle('Change log (before invoice)'),
+          const SectionTitle('Returned at delivery (invoice edited)'),
           for (final e in o.editLog)
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -233,6 +288,19 @@ class OrderDetailView extends StatelessWidget {
           ),
         ],
         const Gap(20),
+        if (o.status == OrderStatus.approved && (auth.can(Scr.orders, PermAction.approve) || auth.can(Scr.loadSheets, PermAction.add)))
+          FilledButton.icon(
+            icon: const Icon(Icons.receipt_long_rounded),
+            label: const Text('Make invoice'),
+            onPressed: () async {
+              final err = await oc.invoice(o);
+              if (context.mounted) handleResult(context, err, success: 'Invoice #${o.no} created – ready for dispatch');
+            },
+          ),
+        if (o.status == OrderStatus.invoiced)
+          const AppCard(
+            child: Text('Invoice ready – add it to a Load Sheet to dispatch on a van.', style: TextStyle(color: AppColors.muted)),
+          ),
         if (canEdit)
           OutlinedButton.icon(
             icon: const Icon(Icons.edit_rounded),

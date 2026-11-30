@@ -431,6 +431,45 @@ class AccountsController extends BaseController {
     await post(type: VoucherType.recovery, refId: refId, narration: narration, lines: lines);
   }
 
+  /// Items returned at delivery: reduce sale & shop khata, put cost back to stock.
+  Future<void> postInvoiceEdit({
+    required String refId,
+    required String shopId,
+    required double netDiff,
+    required double costDiff,
+    required String narration,
+  }) async {
+    if (netDiff.abs() < 0.01 && costDiff.abs() < 0.01) return;
+    await post(type: VoucherType.invoiceEdit, refId: refId, narration: narration, lines: [
+      VoucherLine(accountId: _id(SysAcc.sales), debit: netDiff),
+      VoucherLine(accountId: _id(SysAcc.receivable), credit: netDiff, partyType: PartyType.shop, partyId: shopId),
+      VoucherLine(accountId: _id(SysAcc.inventory), debit: costDiff),
+      VoucherLine(accountId: _id(SysAcc.cogs), credit: costDiff),
+    ]);
+  }
+
+  /// Cash / bank paid to a company at purchase time (or refund received on a purchase return).
+  Future<void> postPurchasePayment({
+    required String refId,
+    required String companyId,
+    required double amount,
+    required String accountId,
+    required bool isReturn,
+    required String narration,
+    DateTime? date,
+  }) async {
+    if (amount <= 0) return;
+    final pay = VoucherLine(
+      accountId: _id(SysAcc.payable),
+      debit: isReturn ? 0 : amount,
+      credit: isReturn ? amount : 0,
+      partyType: PartyType.company,
+      partyId: companyId,
+    );
+    final cash = VoucherLine(accountId: accountId, debit: isReturn ? amount : 0, credit: isReturn ? 0 : amount);
+    await post(type: VoucherType.purchasePayment, refId: refId, narration: narration, date: date, lines: [pay, cash]);
+  }
+
   Future<void> postStockAdjust({required String refId, required double value, required String narration}) async {
     if (value.abs() < 0.01) return;
     final loss = value < 0;

@@ -25,7 +25,7 @@ class LoadSheetsView extends StatelessWidget {
     final shops = context.watch<ShopController>();
     final auth = context.watch<AuthController>();
     final list = oc.loadSheets;
-    final approved = oc.byStatus(OrderStatus.approved).length;
+    final approved = oc.byStatus(OrderStatus.invoiced).length;
     return ShellPage(
       title: 'Load Sheets & Dispatch',
       fab: auth.can(Scr.loadSheets, PermAction.add)
@@ -36,7 +36,7 @@ class LoadSheetsView extends StatelessWidget {
             )
           : null,
       body: list.isEmpty
-          ? const EmptyState(icon: Icons.local_shipping_outlined, text: 'No load sheets yet', sub: 'Approved orders are loaded on vans here')
+          ? const EmptyState(icon: Icons.local_shipping_outlined, text: 'No load sheets yet', sub: 'Invoiced orders are dispatched on vans here')
           : ListView.separated(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 90),
               itemCount: list.length,
@@ -83,7 +83,7 @@ class _NewLoadSheetViewState extends State<NewLoadSheetView> {
     final inv = context.watch<InventoryController>();
     final shops = context.watch<ShopController>();
     final users = context.watch<UserController>();
-    final approved = oc.byStatus(OrderStatus.approved).where((o) => _route == null || o.routeId == _route).toList();
+    final approved = oc.byStatus(OrderStatus.invoiced).where((o) => _route == null || o.routeId == _route).toList();
     final chosen = approved.where((o) => _selected.contains(o.id)).toList();
     final agg = oc.aggregate(chosen);
     final total = chosen.fold(0.0, (s, o) => s + o.net);
@@ -115,7 +115,7 @@ class _NewLoadSheetViewState extends State<NewLoadSheetView> {
           onChanged: (v) => setState(() => _route = v),
         ),
         SectionTitle(
-          'Approved orders (${approved.length})',
+          'Invoiced orders (${approved.length})',
           trailing: approved.isEmpty
               ? null
               : TextButton(
@@ -131,7 +131,7 @@ class _NewLoadSheetViewState extends State<NewLoadSheetView> {
                   child: Text(_selected.length == approved.length ? 'Clear' : 'Select all'),
                 ),
         ),
-        if (approved.isEmpty) const AppCard(child: Text('No approved orders on this route', style: TextStyle(color: AppColors.muted))),
+        if (approved.isEmpty) const AppCard(child: Text('No invoiced orders on this route – make invoices in Orders → Approved', style: TextStyle(color: AppColors.muted))),
         for (final o in approved)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
@@ -145,7 +145,7 @@ class _NewLoadSheetViewState extends State<NewLoadSheetView> {
                 ),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('#${o.no} ${shops.shopName(o.shopId)}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                    Text('Inv #${o.invoiceNo} ${shops.shopName(o.shopId)}', style: const TextStyle(fontWeight: FontWeight.w600)),
                     Text('${o.items.length} items · ${users.nameOf(o.bookerId)}', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
                   ]),
                 ),
@@ -183,7 +183,7 @@ class _NewLoadSheetViewState extends State<NewLoadSheetView> {
           icon: _saving
               ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
               : const Icon(Icons.local_shipping_rounded),
-          label: Text('Load on van (${chosen.length} orders)'),
+          label: Text('Dispatch on van (${chosen.length} invoices)'),
           onPressed: _saving
               ? null
               : () async {
@@ -191,7 +191,7 @@ class _NewLoadSheetViewState extends State<NewLoadSheetView> {
                   final err = await oc.createLoadSheet(_salesman, chosen, routeId: _route ?? '');
                   if (!context.mounted) return;
                   setState(() => _saving = false);
-                  if (handleResult(context, err, success: 'Stock issued to van')) Navigator.pop(context);
+                  if (handleResult(context, err, success: 'Dispatched – stock issued to van')) Navigator.pop(context);
                 },
         ),
       ]),

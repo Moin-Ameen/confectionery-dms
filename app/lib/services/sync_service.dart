@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'local_db.dart';
+import 'image_service.dart';
 import 'number_service.dart';
 import 'settings_service.dart';
 
@@ -116,6 +117,9 @@ class SyncService {
         if (st is num) _s.lastPull = st.toInt();
         if (body['hasMore'] != true) break;
       }
+
+      // ---- Product photos taken offline ----
+      await ImageService.instance.uploadPending();
 
       // ---- Reserve unique number blocks (orders / bills / vouchers) ----
       await _topUpNumbers();

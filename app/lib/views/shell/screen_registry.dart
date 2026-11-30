@@ -19,6 +19,7 @@ import '../dashboard/dashboard_view.dart';
 import '../dispatch/delivery_view.dart';
 import '../dispatch/load_sheets_view.dart';
 import '../dispatch/orders_view.dart';
+import '../gps/gps_alerts_view.dart';
 import '../gps/live_map_view.dart';
 import '../gps/route_history_view.dart';
 import '../inventory/alerts_view.dart';
@@ -96,6 +97,7 @@ final List<ScreenDef> screens = [
   // GPS
   ScreenDef(Scr.liveMap, Icons.my_location_rounded, Groups.gps, () => const LiveMapView()),
   ScreenDef(Scr.routeHistory, Icons.timeline_rounded, Groups.gps, () => const RouteHistoryView()),
+  ScreenDef(Scr.gpsAlerts, Icons.notifications_active_rounded, Groups.gps, () => const GpsAlertsView()),
   // Admin
   ScreenDef(Scr.users, Icons.manage_accounts_rounded, Groups.admin, () => const UsersView()),
   ScreenDef(Scr.activityLog, Icons.history_rounded, Groups.admin, () => const ActivityLogView()),

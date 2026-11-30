@@ -40,6 +40,7 @@ class Scr {
   // GPS
   static const liveMap = 'liveMap';
   static const routeHistory = 'routeHistory';
+  static const gpsAlerts = 'gpsAlerts';
   // Admin
   static const users = 'users';
   static const activityLog = 'activityLog';
@@ -49,7 +50,7 @@ class Scr {
     dashboard, products, companies, purchases, stock, vanStock, adjust, alerts,
     routes, shops, booking, schemes, orders, loadSheets, delivery, returns,
     recovery, slips, outstanding, chartAccounts, vouchers, ledgers, cashbook, expenses, finReports,
-    salesmanReport, performance, commission, liveMap, routeHistory, users, activityLog, settings,
+    salesmanReport, performance, commission, liveMap, routeHistory, gpsAlerts, users, activityLog, settings,
   ];
 
   static const titles = {
@@ -67,7 +68,7 @@ class Scr {
     schemes: 'Schemes',
     orders: 'Orders & Approval',
     loadSheets: 'Load Sheets',
-    delivery: 'Delivery & Invoice',
+    delivery: 'Delivery',
     returns: 'Returns',
     recovery: 'Recovery Entry',
     slips: 'Recovery Slips',
@@ -83,6 +84,7 @@ class Scr {
     commission: 'Commission',
     liveMap: 'Live Location',
     routeHistory: 'Route History',
+    gpsAlerts: 'GPS Alerts',
     users: 'Users & Roles',
     activityLog: 'Activity Log',
     settings: 'Settings & Sync',

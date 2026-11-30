@@ -48,6 +48,9 @@ class AppUser implements BaseModel {
   double commissionSalePct;
   double commissionRecoveryPct;
   double monthlyTarget;
+
+  /// Max % a booker may reduce the rate below TP (set by owner). 0 = no reduction allowed.
+  double maxRateDiscountPct;
   DateTime createdAt;
 
   AppUser({
@@ -65,6 +68,7 @@ class AppUser implements BaseModel {
     this.commissionSalePct = 0,
     this.commissionRecoveryPct = 0,
     this.monthlyTarget = 0,
+    this.maxRateDiscountPct = 0,
     DateTime? createdAt,
   })  : permissions = permissions ?? <String>{},
         createdAt = createdAt ?? DateTime.now();
@@ -92,6 +96,7 @@ class AppUser implements BaseModel {
         'commissionSalePct': commissionSalePct,
         'commissionRecoveryPct': commissionRecoveryPct,
         'monthlyTarget': monthlyTarget,
+        'maxRateDiscountPct': maxRateDiscountPct,
         'createdAt': createdAt.toIso8601String(),
       };
 
@@ -110,6 +115,7 @@ class AppUser implements BaseModel {
         commissionSalePct: toD(m['commissionSalePct']),
         commissionRecoveryPct: toD(m['commissionRecoveryPct']),
         monthlyTarget: toD(m['monthlyTarget']),
+        maxRateDiscountPct: toD(m['maxRateDiscountPct']),
         createdAt: toDt(m['createdAt']),
       );
 }

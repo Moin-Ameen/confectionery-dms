@@ -34,6 +34,27 @@ jobs:
         run: |
           flutter create . --org com.cashlifypos --project-name confectionery_distribution --platforms android
           rm -f test/widget_test.dart
+          # flutter_local_notifications needs core library desugaring
+          python3 - <<'PY'
+          import os
+          kts = 'android/app/build.gradle.kts'
+          groovy = 'android/app/build.gradle'
+          if os.path.exists(kts):
+              s = open(kts).read()
+              if 'isCoreLibraryDesugaringEnabled' not in s:
+                  s = s.replace('compileOptions {', 'compileOptions {\n        isCoreLibraryDesugaringEnabled = true', 1)
+              if 'desugar_jdk_libs' not in s:
+                  s += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+              open(kts, 'w').write(s)
+          elif os.path.exists(groovy):
+              s = open(groovy).read()
+              if 'coreLibraryDesugaringEnabled' not in s:
+                  s = s.replace('compileOptions {', 'compileOptions {\n        coreLibraryDesugaringEnabled true', 1)
+              if 'desugar_jdk_libs' not in s:
+                  s += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
+              open(groovy, 'w').write(s)
+          PY
+          grep -n "Desugaring\|desugar" android/app/build.gradle* || true
 
       - name: Get packages
         run: flutter pub get 2>&1 | tee ../ci-pubget.txt

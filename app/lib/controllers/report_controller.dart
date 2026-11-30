@@ -146,7 +146,7 @@ class ReportController extends BaseController {
           _inMonth(o.date, month));
       final achieved = isBooker
           ? mine.fold(0.0, (s, o) => s + o.net)
-          : mine.where((o) => o.status == OrderStatus.delivered).fold(0.0, (s, o) => s + o.net);
+          : mine.where((o) => o.isInvoiced).fold(0.0, (s, o) => s + o.net);
       final productive = mine.map((o) => o.shopId).toSet().length;
       final total = u.routeId.isEmpty ? shops.activeShops.length : shops.shopsOnRoute(u.routeId).length;
       final rec = recovery.recoveries
@@ -164,7 +164,7 @@ class ReportController extends BaseController {
       final isBooker = u.role == UserRole.booker;
       final sale = orders.orders
           .where((o) =>
-              o.status == OrderStatus.delivered &&
+              o.isInvoiced &&
               (isBooker ? o.bookerId == u.id : o.salesmanId == u.id) &&
               _inMonth(o.invoicedAt ?? o.date, month))
           .fold(0.0, (s, o) => s + o.net);

@@ -105,7 +105,7 @@ class ShopController extends BaseController {
     }
     final out = <PendingBill>[];
     for (final m in db.all(Col.orders)) {
-      if (toS(m['shopId']) != shopId || toS(m['status']) != OrderStatus.delivered) continue;
+      if (toS(m['shopId']) != shopId || !OrderStatus.billed.contains(toS(m['status']))) continue;
       final o = SaleOrder.fromMap(m);
       final pb = PendingBill(o, recovered[o.id] ?? 0);
       if (pb.pending > 0.5) out.add(pb);

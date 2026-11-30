@@ -8,6 +8,7 @@ import '../../controllers/inventory_controller.dart';
 import '../../controllers/order_controller.dart';
 import '../../controllers/shop_controller.dart';
 import '../../controllers/user_controller.dart';
+import '../../models/base_model.dart';
 import '../../models/order.dart';
 import '../../models/user.dart';
 import '../shell/shell_page.dart';
@@ -35,10 +36,19 @@ class _DeliveryViewState extends State<DeliveryView> {
     if (isSalesman) _salesman = me.id;
     if (_salesman.isEmpty && users.salesmen.isNotEmpty) _salesman = users.salesmen.first.id;
     final pending = _salesman.isEmpty ? <SaleOrder>[] : oc.deliveriesFor(_salesman);
-    final today = _salesman.isEmpty ? <SaleOrder>[] : oc.invoicesOn(DateTime.now(), salesmanId: _salesman);
+    final todayKey = dayKey(DateTime.now());
+    final today = _salesman.isEmpty
+        ? <SaleOrder>[]
+        : oc.orders
+            .where((o) =>
+                o.salesmanId == _salesman &&
+                (o.status == OrderStatus.delivered || o.status == OrderStatus.cancelled) &&
+                o.deliveredAt != null &&
+                dayKey(o.deliveredAt!) == todayKey)
+            .toList();
 
     return ShellPage(
-      title: 'Delivery & Invoice',
+      title: 'Delivery',
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
         if (!isSalesman)
           DropdownButtonFormField<String>(
@@ -56,15 +66,15 @@ class _DeliveryViewState extends State<DeliveryView> {
           const Gap(),
           Expanded(
             child: StatCard(
-                title: 'Invoiced today',
-                value: money(today.fold(0.0, (s, o) => s + o.net)),
-                icon: Icons.receipt_rounded,
+                title: 'Delivered today',
+                value: money(today.where((o) => o.status == OrderStatus.delivered).fold(0.0, (s, o) => s + o.net)),
+                icon: Icons.check_circle_rounded,
                 color: AppColors.green),
           ),
         ]).entrance(0),
-        SectionTitle('Orders on van (${pending.length})'),
+        SectionTitle('Invoices on van (${pending.length})'),
         if (pending.isEmpty)
-          const EmptyState(icon: Icons.local_shipping_outlined, text: 'Nothing to deliver', sub: 'Orders appear here after the load sheet'),
+          const EmptyState(icon: Icons.local_shipping_outlined, text: 'Nothing to deliver', sub: 'Invoices appear here after dispatch'),
         for (var i = 0; i < pending.length; i++)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
@@ -74,7 +84,7 @@ class _DeliveryViewState extends State<DeliveryView> {
             ).entrance(i + 1),
           ),
         if (today.isNotEmpty) ...[
-          SectionTitle('Invoiced today (${today.length})'),
+          SectionTitle('Done today (${today.length})'),
           for (final o in today) Padding(padding: const EdgeInsets.only(bottom: 10), child: OrderCard(order: o)),
         ],
       ]),
@@ -82,7 +92,7 @@ class _DeliveryViewState extends State<DeliveryView> {
   }
 }
 
-/// Salesman edits quantity / removes items at the shop, then generates the final invoice.
+/// At the shop: mark the invoice delivered, or edit it for items the shop returned.
 class DeliveryEditView extends StatefulWidget {
   final String orderId;
   const DeliveryEditView({super.key, required this.orderId});
@@ -92,104 +102,70 @@ class DeliveryEditView extends StatefulWidget {
 }
 
 class _DeliveryEditViewState extends State<DeliveryEditView> {
-  SaleOrder? _o;
   final Map<String, int> _qty = {};
   final _reason = TextEditingController();
-  final _disc = TextEditingController();
+  bool _returnMode = false;
   bool _busy = false;
+  bool _loaded = false;
 
-  void _load(OrderController oc) {
-    _o = oc.byId(widget.orderId);
-    _qty.clear();
-    for (final i in _o?.items ?? <OrderItem>[]) {
+  void _init(SaleOrder o) {
+    if (_loaded) return;
+    _loaded = true;
+    for (final i in o.items) {
       _qty[i.productId] = i.qty;
     }
   }
 
-  bool get _changed {
-    final o = _o;
-    if (o == null) return false;
+  bool _changed(SaleOrder o) => o.items.any((i) => (_qty[i.productId] ?? i.qty) != i.qty);
+
+  double _newNet(SaleOrder o) {
+    var t = 0.0;
     for (final i in o.items) {
-      if ((_qty[i.productId] ?? 0) != i.qty) return true;
+      final q = _qty[i.productId] ?? i.qty;
+      t += q * i.rate * (1 - i.discountPct / 100);
     }
-    return false;
+    return t - (o.items.every((i) => (_qty[i.productId] ?? 0) == 0) ? 0 : o.extraDiscount);
   }
 
-  List<OrderItem> _newItems(OrderController oc, InventoryController inv) {
-    final out = <OrderItem>[];
-    _qty.forEach((pid, q) {
-      if (q <= 0) return;
-      final orig = _o!.items.firstWhere((i) => i.productId == pid);
-      if (q == orig.qty) {
-        out.add(orig.copy());
-      } else {
-        final p = inv.product(pid);
-        final it = p == null ? orig.copy() : oc.buildItem(p, q);
-        it.rate = orig.rate; // keep booked rate
-        if (q != orig.qty && p == null) it.qty = q;
-        out.add(it);
-      }
-    });
-    return out;
-  }
-
-  Future<void> _saveChanges(OrderController oc, InventoryController inv) async {
-    if (_reason.text.trim().isEmpty) {
-      final r = await promptText(context, 'Reason for change', hint: 'e.g. shop refused, short stock', required: true);
-      if (r == null) return;
-      _reason.text = r;
-    }
-    final err = await oc.deliveryEdit(_o!, _newItems(oc, inv), _reason.text.trim());
+  Future<void> _done(SaleOrder o) async {
     if (!mounted) return;
-    if (handleResult(context, err, success: 'Changes saved & logged')) {
-      setState(() => _load(oc));
-    }
-  }
-
-  Future<void> _invoice(OrderController oc, InventoryController inv) async {
-    setState(() => _busy = true);
-    if (_changed) {
-      await _saveChanges(oc, inv);
-      if (_changed) {
-        setState(() => _busy = false);
-        return;
-      }
-    }
-    final o = oc.byId(widget.orderId)!;
-    final err = await oc.invoice(o, extraDiscount: double.tryParse(_disc.text) ?? 0);
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (!handleResult(context, err)) return;
-    final done = oc.byId(widget.orderId)!;
+    final fresh = context.read<OrderController>().byId(o.id)!;
     await showModalBottomSheet(
       context: context,
       showDragHandle: true,
       builder: (c) => Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.check_circle_rounded, color: AppColors.green, size: 64).animate().scale(curve: Curves.easeOutBack),
+          Icon(fresh.status == OrderStatus.cancelled ? Icons.assignment_return_rounded : Icons.check_circle_rounded,
+                  color: fresh.status == OrderStatus.cancelled ? AppColors.amber : AppColors.green, size: 64)
+              .animate()
+              .scale(curve: Curves.easeOutBack),
           const Gap(),
-          Text('Invoice #${done.invoiceNo} created', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-          Text(money(done.net), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
-          const Text('Posted to shop khata', style: TextStyle(color: AppColors.muted)),
+          Text(
+            fresh.status == OrderStatus.cancelled ? 'Invoice #${fresh.invoiceNo} fully returned' : 'Invoice #${fresh.invoiceNo} delivered',
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          ),
+          Text(money(fresh.net), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+          const Text('Shop khata updated', style: TextStyle(color: AppColors.muted)),
           const Gap(18),
-          Row(children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                icon: const Icon(Icons.bluetooth_rounded),
-                label: const Text('Print'),
-                onPressed: () => btPrintOrder(context, done),
+          if (fresh.status == OrderStatus.delivered)
+            Row(children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.bluetooth_rounded),
+                  label: const Text('Print'),
+                  onPressed: () => btPrintOrder(context, fresh),
+                ),
               ),
-            ),
-            const Gap(),
-            Expanded(
-              child: FilledButton.icon(
-                icon: const Icon(Icons.share_rounded),
-                label: const Text('WhatsApp'),
-                onPressed: () => shareOrder(context, done),
+              const Gap(),
+              Expanded(
+                child: FilledButton.icon(
+                  icon: const Icon(Icons.share_rounded),
+                  label: const Text('WhatsApp'),
+                  onPressed: () => shareOrder(context, fresh),
+                ),
               ),
-            ),
-          ]),
+            ]),
           const Gap(8),
           TextButton(onPressed: () => Navigator.pop(c), child: const Text('Done')),
         ]),
@@ -203,17 +179,23 @@ class _DeliveryEditViewState extends State<DeliveryEditView> {
     final oc = context.watch<OrderController>();
     final inv = context.watch<InventoryController>();
     final shops = context.watch<ShopController>();
-    if (_o == null) _load(oc);
-    final o = _o;
+    final o = oc.byId(widget.orderId);
     if (o == null) return const Scaffold(body: EmptyState(text: 'Order not found'));
-    if (o.status != OrderStatus.loaded) {
-      return Scaffold(appBar: AppBar(), body: EmptyState(text: 'Order is ${o.status}'));
+    if (o.status != OrderStatus.dispatched && o.status != OrderStatus.loaded) {
+      return Scaffold(appBar: AppBar(), body: EmptyState(text: 'Invoice is ${o.status}'));
     }
-    final preview = _newItems(oc, inv);
-    final net = preview.fold(0.0, (s, i) => s + i.amount) - (double.tryParse(_disc.text) ?? 0);
+    _init(o);
+    final changed = _changed(o);
+    final newNet = _newNet(o);
 
     return Scaffold(
-      appBar: AppBar(title: Text('Deliver #${o.no}')),
+      appBar: AppBar(title: Text('Invoice #${o.invoiceNo == 0 ? o.no : o.invoiceNo}'), actions: [
+        PrintMenu(
+          onShare: () => shareOrder(context, o),
+          onPrint: () => printOrder(context, o),
+          onBluetooth: () => btPrintOrder(context, o),
+        ),
+      ]),
       body: ListView(padding: const EdgeInsets.all(16), children: [
         AppCard(
           gradient: AppColors.primaryGradient,
@@ -223,88 +205,113 @@ class _DeliveryEditViewState extends State<DeliveryEditView> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(shops.shopName(o.shopId), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 16)),
-                Text('Outstanding ${money(shops.outstanding(o.shopId))}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                Text('Khata balance ${money(shops.outstanding(o.shopId))}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
               ]),
             ),
+            Text(money(o.net), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 18)),
           ]),
         ).entrance(0),
-        const SectionTitle('Items – change qty if shop refuses / short stock'),
+        SectionTitle(_returnMode ? 'Set quantity the shop keeps' : 'Invoice items'),
         for (final i in o.items)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: AppCard(
-              color: (_qty[i.productId] ?? 0) != i.qty ? AppColors.amber.withValues(alpha: 0.10) : null,
+              color: (_qty[i.productId] ?? i.qty) != i.qty ? AppColors.amber.withValues(alpha: 0.10) : null,
               child: Row(children: [
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(inv.productName(i.productId),
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
-                          decoration: (_qty[i.productId] ?? 0) == 0 ? TextDecoration.lineThrough : null,
+                          decoration: (_qty[i.productId] ?? i.qty) == 0 ? TextDecoration.lineThrough : null,
                         )),
-                    Text('Booked ${inv.product(i.productId)?.packLabel(i.qty) ?? i.qty} @ ${num2(i.rate)}',
-                        style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                    Text(
+                      'Invoiced ${inv.product(i.productId)?.packLabel(i.qty) ?? i.qty}'
+                      '${i.freeQty > 0 ? ' + ${i.freeQty} free' : ''} @ ${num2(i.rate)}',
+                      style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                    ),
+                    if ((_qty[i.productId] ?? i.qty) != i.qty)
+                      Text('Returned: ${i.qty - (_qty[i.productId] ?? i.qty)} pcs',
+                          style: const TextStyle(fontSize: 12, color: AppColors.amber, fontWeight: FontWeight.w700)),
                   ]),
                 ),
-                QtyStepper(
-                  value: _qty[i.productId] ?? 0,
-                  step: inv.product(i.productId)?.piecesPerBox ?? 1,
-                  onChanged: (v) => setState(() => _qty[i.productId] = v),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.delete_outline_rounded, color: AppColors.red),
-                  onPressed: () => setState(() => _qty[i.productId] = 0),
-                ),
+                if (_returnMode)
+                  QtyStepper(
+                    value: _qty[i.productId] ?? i.qty,
+                    step: 1,
+                    onChanged: (v) => setState(() => _qty[i.productId] = v.clamp(0, i.qty)),
+                  )
+                else
+                  Text(num0(i.amount), style: const TextStyle(fontWeight: FontWeight.w700)),
               ]),
             ),
           ),
-        if (_changed) ...[
+        if (_returnMode) ...[
           const Gap(),
-          TextField(controller: _reason, decoration: const InputDecoration(labelText: 'Reason for change (logged)')),
-        ],
-        const Gap(),
-        NumField(_disc, 'Extra discount (${AppConfig.currency})', onChanged: (_) => setState(() {})),
-        const Gap(),
-        AppCard(
-          child: Column(children: [
-            KV('Booked amount', money(o.net)),
-            KV('Final invoice amount', money(net), bold: true, color: _changed ? AppColors.amber : null),
-          ]),
-        ),
-        if (o.editLog.isNotEmpty) ...[
-          const SectionTitle('Change log'),
-          for (final e in o.editLog) Text('• ${e.text} (${timeFmt(e.time)})', style: const TextStyle(fontSize: 12)),
-        ],
-        const Gap(20),
-        if (_changed)
-          OutlinedButton.icon(
-            icon: const Icon(Icons.save_rounded),
-            label: const Text('Save changes'),
-            onPressed: () => _saveChanges(oc, inv),
+          TextField(controller: _reason, decoration: const InputDecoration(labelText: 'Reason (e.g. shop refused, expired, damaged)')),
+          const Gap(),
+          AppCard(
+            child: Column(children: [
+              KV('Invoice amount', money(o.net)),
+              KV('Returned value', money(o.net - newNet), color: AppColors.amber),
+              KV('Final invoice', money(newNet), bold: true),
+            ]),
           ),
-        const Gap(),
-        FilledButton.icon(
-          icon: _busy
-              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-              : const Icon(Icons.receipt_long_rounded),
-          label: const Text('Generate final invoice'),
-          onPressed: _busy || preview.isEmpty ? null : () => _invoice(oc, inv),
-        ),
-        const Gap(),
-        TextButton.icon(
-          style: TextButton.styleFrom(foregroundColor: AppColors.red),
-          icon: const Icon(Icons.block_rounded),
-          label: const Text('Shop refused whole order'),
-          onPressed: () async {
-            final r = await promptText(context, 'Cancel delivery', hint: 'Reason', required: true);
-            if (r == null) return;
-            await oc.cancelDelivery(o, r);
-            if (context.mounted) {
-              showSnack(context, 'Order cancelled – stock stays on van');
-              Navigator.pop(context);
-            }
-          },
-        ),
+          const Gap(20),
+          FilledButton.icon(
+            icon: _busy
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : const Icon(Icons.save_rounded),
+            label: Text(newNet <= 0 ? 'Shop returned everything – save' : 'Save return & mark delivered'),
+            onPressed: _busy || !changed
+                ? null
+                : () async {
+                    setState(() => _busy = true);
+                    final err = await oc.deliverWithReturn(o, Map.of(_qty), _reason.text);
+                    if (!mounted) return;
+                    setState(() => _busy = false);
+                    if (handleResult(context, err)) await _done(o);
+                  },
+          ),
+          const Gap(8),
+          TextButton(
+            onPressed: () => setState(() {
+              _returnMode = false;
+              for (final i in o.items) {
+                _qty[i.productId] = i.qty;
+              }
+            }),
+            child: const Text('Cancel return'),
+          ),
+          const Text('Returned items stay on the van and go back to the warehouse when the load sheet is closed.',
+              textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: AppColors.muted)),
+        ] else ...[
+          const Gap(20),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.green),
+            icon: _busy
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : const Icon(Icons.check_circle_rounded),
+            label: const Text('Delivered – no return'),
+            onPressed: _busy
+                ? null
+                : () async {
+                    setState(() => _busy = true);
+                    final err = await oc.markDelivered(o);
+                    if (!mounted) return;
+                    setState(() => _busy = false);
+                    if (handleResult(context, err)) await _done(o);
+                  },
+          ),
+          const Gap(),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.assignment_return_rounded),
+            label: const Text('Shop returned something – edit invoice'),
+            onPressed: () => setState(() => _returnMode = true),
+          ),
+          const Gap(8),
+          Text('Amounts in ${AppConfig.currency}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+        ],
       ]),
     );
   }

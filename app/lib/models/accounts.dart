@@ -138,6 +138,8 @@ class VoucherType {
   static const journal = 'Journal';
   static const expense = 'Expense';
   static const stockAdjust = 'Stock Adjustment';
+  static const invoiceEdit = 'Invoice Edit';
+  static const purchasePayment = 'Purchase Payment';
 
   static const manual = [cashPayment, cashReceipt, bank, journal];
 }

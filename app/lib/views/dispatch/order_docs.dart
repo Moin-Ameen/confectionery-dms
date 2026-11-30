@@ -15,7 +15,7 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o) {
   final shops = context.read<ShopController>();
   final users = context.read<UserController>();
   final shop = shops.shop(o.shopId);
-  final isInvoice = o.status == OrderStatus.delivered;
+  final isInvoice = o.isInvoiced;
   return PrintDoc(
     title: isInvoice ? 'INVOICE' : 'ORDER',
     number: '#${isInvoice ? o.invoiceNo : o.no}',
@@ -53,7 +53,7 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o) {
 }
 
 Future<void> shareOrder(BuildContext context, SaleOrder o) =>
-    PdfService.instance.share(orderDoc(context, o), '${o.status == OrderStatus.delivered ? 'invoice' : 'order'}_${o.no}.pdf');
+    PdfService.instance.share(orderDoc(context, o), '${o.isInvoiced ? 'invoice' : 'order'}_${o.no}.pdf');
 
 Future<void> printOrder(BuildContext context, SaleOrder o) => PdfService.instance.printDoc(orderDoc(context, o));
 

@@ -42,6 +42,9 @@ class Product implements BaseModel {
   int lowStockPieces;
   bool active;
 
+  /// Photo id (file stored on server + cached on the phone). Empty = no photo.
+  String imageId;
+
   Product({
     required this.id,
     required this.name,
@@ -54,6 +57,7 @@ class Product implements BaseModel {
     this.rp = 0,
     this.lowStockPieces = 0,
     this.active = true,
+    this.imageId = '',
   });
 
   int get piecesPerCarton => piecesPerBox * boxesPerCarton;
@@ -90,6 +94,7 @@ class Product implements BaseModel {
         'rp': rp,
         'lowStockPieces': lowStockPieces,
         'active': active,
+        'imageId': imageId,
       };
 
   factory Product.fromMap(Map<String, dynamic> m) => Product(
@@ -104,6 +109,7 @@ class Product implements BaseModel {
         rp: toD(m['rp']),
         lowStockPieces: toI(m['lowStockPieces']),
         active: m['active'] != false,
+        imageId: toS(m['imageId']),
       );
 }
 
@@ -227,6 +233,10 @@ class Purchase implements BaseModel {
   String note;
   String userId;
 
+  /// Amount paid now (cash / bank). Rest goes to the company khata (credit).
+  double paid;
+  String payAccountId;
+
   Purchase({
     required this.id,
     required this.no,
@@ -237,11 +247,15 @@ class Purchase implements BaseModel {
     this.discount = 0,
     this.note = '',
     this.userId = '',
+    this.paid = 0,
+    this.payAccountId = '',
   })  : date = date ?? DateTime.now(),
         items = items ?? [];
 
   double get gross => items.fold(0, (s, i) => s + i.amount);
   double get net => gross - discount;
+  double get credit => (net - paid) < 0 ? 0 : net - paid;
+  String get paymentLabel => paid <= 0 ? 'Credit' : (paid + 0.5 >= net ? 'Cash' : 'Partial');
 
   @override
   Map<String, dynamic> toMap() => {
@@ -254,6 +268,8 @@ class Purchase implements BaseModel {
         'discount': discount,
         'note': note,
         'userId': userId,
+        'paid': paid,
+        'payAccountId': payAccountId,
       };
 
   factory Purchase.fromMap(Map<String, dynamic> m) => Purchase(
@@ -266,5 +282,7 @@ class Purchase implements BaseModel {
         discount: toD(m['discount']),
         note: toS(m['note']),
         userId: toS(m['userId']),
+        paid: toD(m['paid']),
+        payAccountId: toS(m['payAccountId']),
       );
 }

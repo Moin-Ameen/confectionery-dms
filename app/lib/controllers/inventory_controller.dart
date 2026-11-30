@@ -1,4 +1,5 @@
 import '../config/app_config.dart';
+import '../models/accounts.dart';
 import '../models/base_model.dart';
 import '../models/product.dart';
 import '../services/local_db.dart';
@@ -204,6 +205,8 @@ class InventoryController extends BaseController {
     if (p.companyId.isEmpty) return 'Select a company';
     p.items.removeWhere((i) => i.qty + i.bonus <= 0);
     if (p.items.isEmpty) return 'Add at least one item';
+    if (p.paid < 0) p.paid = 0;
+    if (p.paid > p.net) p.paid = p.net;
     p.no = db.nextNo(Col.purchases);
     p.userId = Session.userId;
     await db.put(Col.purchases, p.toMap());
@@ -231,8 +234,20 @@ class InventoryController extends BaseController {
       date: p.date,
       narration: '${p.isReturn ? 'Purchase return' : 'Purchase'} #${p.no} - ${companyName(p.companyId)}',
     );
+    if (p.paid > 0) {
+      final acc = p.payAccountId.isEmpty ? accounts.sys(SysAcc.cash).id : p.payAccountId;
+      await accounts.postPurchasePayment(
+        refId: p.id,
+        companyId: p.companyId,
+        amount: p.paid,
+        accountId: acc,
+        isReturn: p.isReturn,
+        date: p.date,
+        narration: '${p.isReturn ? 'Refund on purchase return' : 'Paid on purchase'} #${p.no} – ${companyName(p.companyId)}',
+      );
+    }
     await log('created', p.isReturn ? 'Purchase Return' : 'Purchase', refId: p.id,
-        details: '#${p.no} ${companyName(p.companyId)} ${AppConfig.currency} ${p.net.toStringAsFixed(0)}');
+        details: '#${p.no} ${companyName(p.companyId)} ${AppConfig.currency} ${p.net.toStringAsFixed(0)} (${p.paymentLabel})');
     changed();
     return null;
   }

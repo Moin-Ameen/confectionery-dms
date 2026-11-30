@@ -11,6 +11,10 @@ import 'inventory_controller.dart';
 import 'shop_controller.dart';
 import 'tracking_controller.dart';
 
+/// Order flow:
+///   pending → approved → invoiced (posted to khata) → dispatched (van) → delivered
+///   At the shop: deliver as is, or edit invoice for returned items (then delivered / cancelled).
+///   Orders booked by owner / manager are approved directly.
 class OrderController extends BaseController {
   final InventoryController inv;
   final AccountsController accounts;
@@ -44,24 +48,53 @@ class OrderController extends BaseController {
     return orders;
   }
 
-  List<SaleOrder> deliveriesFor(String salesmanId) =>
-      orders.where((o) => o.salesmanId == salesmanId && o.status == OrderStatus.loaded).toList();
+  /// Orders on the salesman's van waiting for delivery.
+  List<SaleOrder> deliveriesFor(String salesmanId) => orders
+      .where((o) =>
+          o.salesmanId == salesmanId && (o.status == OrderStatus.dispatched || o.status == OrderStatus.loaded))
+      .toList();
 
+  /// Invoices made on a day (optionally for one salesman).
   List<SaleOrder> invoicesOn(DateTime day, {String? salesmanId}) {
     final k = dayKey(day);
     return orders
         .where((o) =>
-            o.status == OrderStatus.delivered &&
-            dayKey(o.invoicedAt ?? o.date) == k &&
+            o.isInvoiced &&
+            o.invoicedAt != null &&
+            dayKey(o.invoicedAt!) == k &&
             (salesmanId == null || o.salesmanId == salesmanId))
         .toList();
   }
 
+  // ---------------- Rates ----------------
+  /// Lowest rate the current user may give for a product.
+  double minRate(Product p) {
+    final u = Session.user;
+    if (u == null) return p.tp;
+    if (u.role.isAdminLevel) return 0.01;
+    final pct = u.maxRateDiscountPct.clamp(0, 100);
+    return p.tp * (1 - pct / 100);
+  }
+
+  /// Error message if any line is below the allowed rate.
+  String? rateError(List<OrderItem> items) {
+    for (final i in items) {
+      final p = inv.product(i.productId);
+      if (p == null) continue;
+      if (i.rate <= 0) return '${p.name}: rate must be more than zero';
+      final min = minRate(p);
+      if (i.rate + 0.0001 < min) {
+        return '${p.name}: lowest allowed rate is ${min.toStringAsFixed(2)} (TP ${p.tp.toStringAsFixed(2)})';
+      }
+    }
+    return null;
+  }
+
   // ---------------- Booking ----------------
-  /// Builds an order line using TP and active schemes.
-  OrderItem buildItem(Product p, int qty) {
+  /// Builds an order line using TP (or an adjusted rate) and active schemes.
+  OrderItem buildItem(Product p, int qty, {double? rate}) {
     final (free, pct) = shops.applySchemes(p.id, qty);
-    return OrderItem(productId: p.id, qty: qty, freeQty: free, rate: p.tp, discountPct: pct);
+    return OrderItem(productId: p.id, qty: qty, freeQty: free, rate: rate ?? p.tp, discountPct: pct, listRate: p.tp);
   }
 
   Future<String?> book({
@@ -75,6 +108,10 @@ class OrderController extends BaseController {
     if (lines.isEmpty) return 'Add at least one item';
     final shop = shops.shop(shopId);
     if (shop == null) return 'Shop not found';
+    final rErr = rateError(lines);
+    if (rErr != null) return rErr;
+    final me = Session.user;
+    final direct = me != null && me.role.isAdminLevel;
 
     final o = SaleOrder(
       id: newId(),
@@ -87,8 +124,13 @@ class OrderController extends BaseController {
       notes: notes,
     );
     final cc = shops.creditCheck(shopId, o.net);
-    if (cc.exceeds) {
-      if (!requestOverride) return 'CREDIT_LIMIT';
+    if (cc.exceeds && !requestOverride) return 'CREDIT_LIMIT';
+    if (direct) {
+      // owner / manager: approved directly (their own override if limit crossed)
+      o.status = OrderStatus.approved;
+      o.approvedBy = Session.userId;
+      o.creditOverridden = cc.exceeds;
+    } else if (cc.exceeds) {
       o.creditHold = true;
     }
     final loc = await tracking.checkIn(PingKind.orderCheckIn, o.id, 'Order #${o.no} – ${shop.name}');
@@ -98,7 +140,10 @@ class OrderController extends BaseController {
     }
     await db.put(Col.orders, o.toMap());
     await log('created', 'Order', refId: o.id,
-        details: '#${o.no} ${shop.name} ${_money(o.net)}${o.creditHold ? ' (credit limit crossed – override requested)' : ''}');
+        details: '#${o.no} ${shop.name} ${_money(o.net)}'
+            '${direct ? ' (direct approval)' : ''}'
+            '${o.creditHold ? ' (credit limit crossed – override requested)' : ''}'
+            '${o.rateChanged ? ' (rates changed)' : ''}');
     changed();
     return null;
   }
@@ -108,6 +153,8 @@ class OrderController extends BaseController {
     if (o.status != OrderStatus.pending) return 'Only pending orders can be edited';
     final lines = items.where((i) => i.qty > 0).toList();
     if (lines.isEmpty) return 'Add at least one item';
+    final rErr = rateError(lines);
+    if (rErr != null) return rErr;
     o.items = lines;
     o.bookedItems = lines.map((e) => e.copy()).toList();
     o.notes = notes;
@@ -120,7 +167,7 @@ class OrderController extends BaseController {
   }
 
   // ---------------- Approval ----------------
-  Future<String?> approve(SaleOrder o, {bool override = false}) async {
+  Future<String?> approve(SaleOrder o, {bool override = false, bool notify = true}) async {
     if (o.status != OrderStatus.pending) return 'Order is not pending';
     final cc = shops.creditCheck(o.shopId, o.net);
     if (cc.exceeds && !override) return 'CREDIT_LIMIT';
@@ -131,8 +178,20 @@ class OrderController extends BaseController {
     await db.put(Col.orders, o.toMap());
     await log('approved', 'Order', refId: o.id,
         details: '#${o.no} ${shops.shopName(o.shopId)}${o.creditOverridden ? ' (credit limit override)' : ''}');
-    changed();
+    if (notify) changed();
     return null;
+  }
+
+  /// Approves every pending order that is within its credit limit.
+  /// Returns (approved, skipped because of credit limit).
+  Future<(int, int)> approveAll() async {
+    var ok = 0, skipped = 0;
+    for (final o in byStatus(OrderStatus.pending)) {
+      final err = await approve(o, notify: false);
+      err == null ? ok++ : skipped++;
+    }
+    changed();
+    return (ok, skipped);
   }
 
   Future<void> reject(SaleOrder o, String reason) async {
@@ -141,6 +200,49 @@ class OrderController extends BaseController {
     await db.put(Col.orders, o.toMap());
     await log('rejected', 'Order', refId: o.id, details: '#${o.no} $reason');
     changed();
+  }
+
+  // ---------------- Invoice (before dispatch) ----------------
+  double _cost(List<OrderItem> items) {
+    var c = 0.0;
+    for (final i in items) {
+      c += (i.qty + i.freeQty) * (inv.product(i.productId)?.costPrice ?? 0);
+    }
+    return c;
+  }
+
+  Future<void> _postInvoice(SaleOrder o) async {
+    o.invoiceNo = o.no; // bill no. = order no.
+    o.invoicedAt = DateTime.now();
+    await accounts.postSale(
+      refId: o.id,
+      shopId: o.shopId,
+      net: o.net,
+      cost: _cost(o.items),
+      narration: 'Invoice #${o.invoiceNo} – ${shops.shopName(o.shopId)}',
+    );
+  }
+
+  /// Approved order → invoice (posted to shop khata). Stock leaves the warehouse at dispatch.
+  Future<String?> invoice(SaleOrder o, {double extraDiscount = 0, bool notify = true}) async {
+    if (o.status != OrderStatus.approved) return 'Only approved orders can be invoiced';
+    if (o.items.isEmpty) return 'Order has no items';
+    o.extraDiscount = extraDiscount;
+    await _postInvoice(o);
+    o.status = OrderStatus.invoiced;
+    await db.put(Col.orders, o.toMap());
+    await log('invoiced', 'Order', refId: o.id, details: '#${o.invoiceNo} ${shops.shopName(o.shopId)} ${_money(o.net)}');
+    if (notify) changed();
+    return null;
+  }
+
+  Future<int> invoiceAll(List<SaleOrder> list) async {
+    var n = 0;
+    for (final o in list) {
+      if (await invoice(o, notify: false) == null) n++;
+    }
+    changed();
+    return n;
   }
 
   // ---------------- Load sheet & dispatch ----------------
@@ -166,9 +268,11 @@ class OrderController extends BaseController {
     return m;
   }
 
+  /// Invoiced orders → salesman's van (stock: warehouse → van).
   Future<String?> createLoadSheet(String salesmanId, List<SaleOrder> list, {String routeId = ''}) async {
     if (salesmanId.isEmpty) return 'Select a salesman';
-    if (list.isEmpty) return 'Select at least one approved order';
+    if (list.isEmpty) return 'Select at least one invoiced order';
+    if (list.any((o) => o.status != OrderStatus.invoiced)) return 'Only invoiced orders can be dispatched';
     final items = aggregate(list);
     final short = <String>[];
     items.forEach((pid, q) {
@@ -189,23 +293,24 @@ class OrderController extends BaseController {
     await db.put(Col.loadSheets, ls.toMap());
     await inv.loadOut(salesmanId, items, ls.id);
     for (final o in list) {
-      o.status = OrderStatus.loaded;
+      o.status = OrderStatus.dispatched;
       o.salesmanId = salesmanId;
       o.loadSheetId = ls.id;
       await db.put(Col.orders, o.toMap());
     }
-    await log('created', 'Load Sheet', refId: ls.id, details: '#${ls.no} – ${list.length} orders');
+    await log('dispatched', 'Load Sheet', refId: ls.id, details: '#${ls.no} – ${list.length} invoices');
     changed();
     return null;
   }
 
-  /// Returns remaining van stock to warehouse and closes the sheet.
+  /// Returns remaining van stock (incl. returned items) to the warehouse and closes the sheet.
   Future<String?> closeLoadSheet(LoadSheet ls) async {
     if (ls.status == 'closed') return 'Already closed';
-    final pendingDeliveries = ls.orderIds.map(byId).whereType<SaleOrder>().where((o) => o.status == OrderStatus.loaded);
-    if (pendingDeliveries.isNotEmpty) {
-      return '${pendingDeliveries.length} orders still not invoiced / cancelled';
-    }
+    final open = ls.orderIds
+        .map(byId)
+        .whereType<SaleOrder>()
+        .where((o) => o.status == OrderStatus.dispatched || o.status == OrderStatus.loaded);
+    if (open.isNotEmpty) return '${open.length} orders are not delivered yet';
     await inv.loadIn(ls.salesmanId, ls.id);
     ls.status = 'closed';
     ls.closedAt = DateTime.now();
@@ -215,88 +320,94 @@ class OrderController extends BaseController {
     return null;
   }
 
-  // ---------------- Delivery: salesman edit, invoice ----------------
-  /// Salesman changes quantities / removes items at the shop. Every change is logged.
-  Future<String?> deliveryEdit(SaleOrder o, List<OrderItem> newItems, String reason) async {
-    if (o.status != OrderStatus.loaded) return 'Only loaded orders can be edited';
-    final before = {for (final i in o.items) i.productId: i};
-    final after = {for (final i in newItems.where((x) => x.qty > 0)) i.productId: i};
-    final changes = <String>[];
-    for (final pid in {...before.keys, ...after.keys}) {
-      final b = before[pid]?.qty ?? 0;
-      final a = after[pid]?.qty ?? 0;
-      if (a == b) continue;
-      final name = inv.productName(pid);
-      if (a == 0) {
-        changes.add('Removed $name ($b pcs)');
-      } else if (b == 0) {
-        changes.add('Added $name ($a pcs)');
-      } else {
-        changes.add('$name $b → $a pcs');
-      }
-      // stock check on van for increases
-      final vanHave = inv.qty(pid, 'van:${o.salesmanId}');
-      final newTotal = a + (after[pid]?.freeQty ?? 0);
-      final extra = newTotal - (b + (before[pid]?.freeQty ?? 0));
-      if (extra > 0 && vanHave - _reservedOnVan(o, pid) < newTotal) {
-        return 'Not enough $name on van';
-      }
+  // ---------------- Delivery ----------------
+  bool _onVan(SaleOrder o) => o.status == OrderStatus.dispatched || o.status == OrderStatus.loaded;
+
+  /// Old builds put orders on the van before invoicing – invoice them now.
+  Future<void> _legacyInvoice(SaleOrder o) async {
+    if (o.status == OrderStatus.loaded && o.invoicedAt == null) await _postInvoice(o);
+  }
+
+  Future<void> _consumeFromVan(SaleOrder o) async {
+    for (final i in o.items) {
+      await inv.consume(i.productId, StockLoc.van(o.salesmanId), i.qty + i.freeQty, 'sale', o.id);
     }
-    if (changes.isEmpty) return 'No changes made';
-    o.items = after.values.toList();
-    o.editLog.add(EditLog(userId: Session.userId, text: '${changes.join(', ')}${reason.isEmpty ? '' : ' – $reason'}'));
+  }
+
+  /// Delivered as invoiced – nothing returned.
+  Future<String?> markDelivered(SaleOrder o) async {
+    if (!_onVan(o)) return 'Order is not on the van';
+    await _legacyInvoice(o);
+    await _consumeFromVan(o);
+    o.status = OrderStatus.delivered;
+    o.deliveredAt = DateTime.now();
     await db.put(Col.orders, o.toMap());
-    await log('edited', 'Order (delivery)', refId: o.id, details: '#${o.no}: ${changes.join(', ')} $reason');
+    await tracking.checkIn(PingKind.visit, o.id, 'Delivered #${o.invoiceNo}');
+    await log('delivered', 'Order', refId: o.id, details: '#${o.invoiceNo} ${shops.shopName(o.shopId)} ${_money(o.net)}');
     changed();
     return null;
   }
 
-  /// Pieces of [pid] reserved by other loaded (not invoiced) orders of the same salesman.
-  int _reservedOnVan(SaleOrder except, String pid) {
-    var r = 0;
-    for (final o in deliveriesFor(except.salesmanId)) {
-      if (o.id == except.id) continue;
-      for (final i in o.items) {
-        if (i.productId == pid) r += i.qty + i.freeQty;
+  /// Shop returned some items at delivery: invoice is edited (only reductions), khata & accounts adjusted,
+  /// returned stock stays on the van (goes back to warehouse at load-in). Every change is logged.
+  Future<String?> deliverWithReturn(SaleOrder o, Map<String, int> newQty, String reason) async {
+    if (!_onVan(o)) return 'Order is not on the van';
+    if (reason.trim().isEmpty) return 'Enter the reason for the return';
+    await _legacyInvoice(o);
+
+    final oldNet = o.net;
+    final oldCost = _cost(o.items);
+    final changes = <String>[];
+    final newItems = <OrderItem>[];
+    for (final i in o.items) {
+      final q = newQty[i.productId] ?? i.qty;
+      if (q > i.qty) return '${inv.productName(i.productId)}: cannot deliver more than invoiced';
+      if (q == i.qty) {
+        newItems.add(i);
+        continue;
+      }
+      final name = inv.productName(i.productId);
+      changes.add(q == 0 ? 'Returned all $name (${i.qty} pcs)' : '$name ${i.qty} → $q pcs');
+      if (q > 0) {
+        final p = inv.product(i.productId);
+        final (free, pct) = p == null ? (0, i.discountPct) : shops.applySchemes(p.id, q);
+        newItems.add(OrderItem(
+          productId: i.productId,
+          qty: q,
+          freeQty: free > i.freeQty ? i.freeQty : free,
+          rate: i.rate,
+          discountPct: pct,
+          listRate: i.listRate,
+        ));
       }
     }
-    return r;
-  }
+    if (changes.isEmpty) return 'Nothing changed – use "Delivered" instead';
 
-  Future<String?> invoice(SaleOrder o, {double extraDiscount = 0}) async {
-    if (o.status != OrderStatus.loaded) return 'Order must be loaded on van first';
-    if (o.items.isEmpty) return 'Order has no items – cancel it instead';
-    o.extraDiscount = extraDiscount;
-    o.invoiceNo = o.no; // bill no. = order no.
-    o.invoicedAt = DateTime.now();
-    o.status = OrderStatus.delivered;
-
-    var cost = 0.0;
-    for (final i in o.items) {
-      final p = inv.product(i.productId);
-      final pcs = i.qty + i.freeQty;
-      cost += pcs * (p?.costPrice ?? 0);
-      await inv.consume(i.productId, 'van:${o.salesmanId}', pcs, 'sale', o.id);
-    }
-    await db.put(Col.orders, o.toMap());
-    await accounts.postSale(
+    o.items = newItems;
+    if (o.items.isEmpty) o.extraDiscount = 0;
+    final netDiff = oldNet - o.net;
+    final costDiff = oldCost - _cost(o.items);
+    await accounts.postInvoiceEdit(
       refId: o.id,
       shopId: o.shopId,
-      net: o.net,
-      cost: cost,
-      narration: 'Invoice #${o.invoiceNo} – ${shops.shopName(o.shopId)}',
+      netDiff: netDiff,
+      costDiff: costDiff,
+      narration: 'Invoice #${o.invoiceNo} edited at delivery – ${shops.shopName(o.shopId)}',
     );
-    await tracking.checkIn(PingKind.visit, o.id, 'Delivered #${o.invoiceNo}');
-    await log('invoiced', 'Order', refId: o.id, details: '#${o.invoiceNo} ${shops.shopName(o.shopId)} ${_money(o.net)}');
+    o.editLog.add(EditLog(userId: Session.userId, text: '${changes.join(', ')} – $reason'));
+
+    if (o.items.isEmpty) {
+      o.status = OrderStatus.cancelled; // shop refused everything; stock stays on van
+    } else {
+      await _consumeFromVan(o);
+      o.status = OrderStatus.delivered;
+    }
+    o.deliveredAt = DateTime.now();
+    await db.put(Col.orders, o.toMap());
+    await tracking.checkIn(PingKind.visit, o.id, 'Delivered #${o.invoiceNo} (with return)');
+    await log('edited', 'Invoice (return at delivery)', refId: o.id,
+        details: '#${o.invoiceNo}: ${changes.join(', ')} – $reason · ${_money(oldNet)} → ${_money(o.net)}');
     changed();
     return null;
-  }
-
-  Future<void> cancelDelivery(SaleOrder o, String reason) async {
-    o.status = OrderStatus.cancelled;
-    o.editLog.add(EditLog(userId: Session.userId, text: 'Cancelled at delivery – $reason'));
-    await db.put(Col.orders, o.toMap());
-    await log('cancelled', 'Order', refId: o.id, details: '#${o.no} $reason');
-    changed();
   }
 }

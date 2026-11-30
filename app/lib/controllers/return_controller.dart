@@ -44,6 +44,8 @@ class ReturnController extends BaseController {
     await db.put(Col.returns, r.toMap());
     await log('created', 'Sale Return', refId: r.id,
         details: '#${r.no} ${shops.shopName(shopId)} ${AppConfig.currency} ${r.total.toStringAsFixed(0)}');
+    // owner / manager: approved directly
+    if (Session.user?.role.isAdminLevel ?? false) return approve(r);
     changed();
     return null;
   }

@@ -9,7 +9,9 @@ import '../../models/base_model.dart';
 import '../../models/product.dart';
 import '../../models/user.dart';
 import '../shell/shell_page.dart';
+import '../../services/image_service.dart';
 import '../widgets/common.dart';
+import '../widgets/product_image.dart';
 
 class ProductsView extends StatefulWidget {
   const ProductsView({super.key});
@@ -80,7 +82,7 @@ class _ProductsViewState extends State<ProductsView> {
                           ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProductForm(product: p)))
                           : null,
                       child: Row(children: [
-                        Avatar(p.name.isEmpty ? '?' : p.name[0].toUpperCase(), color: _catColor(p.category)),
+                        ProductThumb(imageId: p.imageId, name: p.name, size: 46),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -149,6 +151,15 @@ class _ProductFormState extends State<ProductForm> {
     _low.text = p.lowStockPieces == 0 ? '' : '${p.lowStockPieces}';
   }
 
+  Future<void> _pickPhoto({required bool camera}) async {
+    try {
+      final id = await ImageService.instance.pick(camera: camera);
+      if (id != null && mounted) setState(() => p.imageId = id);
+    } catch (e) {
+      if (mounted) showSnack(context, 'Could not get photo', error: true);
+    }
+  }
+
   Future<void> _save() async {
     p.name = _name.text.trim();
     p.piecesPerBox = int.tryParse(_ppb.text) ?? 1;
@@ -171,6 +182,31 @@ class _ProductFormState extends State<ProductForm> {
     return Scaffold(
       appBar: AppBar(title: Text(isNew ? 'New Product' : 'Edit Product')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
+        Center(
+          child: Column(children: [
+            ProductThumb(key: ValueKey(p.imageId), imageId: p.imageId, name: p.name.isEmpty ? '?' : p.name, size: 110),
+            const Gap(8),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              TextButton.icon(
+                icon: const Icon(Icons.photo_camera_rounded),
+                label: const Text('Camera'),
+                onPressed: () => _pickPhoto(camera: true),
+              ),
+              TextButton.icon(
+                icon: const Icon(Icons.photo_library_rounded),
+                label: const Text('Gallery'),
+                onPressed: () => _pickPhoto(camera: false),
+              ),
+              if (p.imageId.isNotEmpty)
+                IconButton(
+                  tooltip: 'Remove photo',
+                  icon: const Icon(Icons.delete_outline_rounded, color: AppColors.red),
+                  onPressed: () => setState(() => p.imageId = ''),
+                ),
+            ]),
+          ]),
+        ),
+        const Gap(),
         TextField(controller: _name, decoration: const InputDecoration(labelText: 'Product name')),
         const Gap(),
         DropdownButtonFormField<String>(

@@ -16,6 +16,7 @@ import 'controllers/tracking_controller.dart';
 import 'controllers/update_controller.dart';
 import 'controllers/user_controller.dart';
 import 'services/local_db.dart';
+import 'services/notification_service.dart';
 import 'services/number_service.dart';
 import 'services/settings_service.dart';
 
@@ -26,6 +27,7 @@ Future<void> main() async {
 
   await SettingsService.instance.init();
   await NumberService.instance.init();
+  await NotificationService.instance.init();
   await LocalDb.instance.init();
 
   // ---- Controllers (C of MVC), wired once ----
@@ -48,6 +50,7 @@ Future<void> main() async {
   if (!sync.configured) await auth.ensureDefaultAdmin();
   await auth.restoreSession();
   tracking.resume();
+  sync.onPulled = () => tracking.notifyNewAlerts(users.nameOf);
   sync.start();
   updates.start();
 

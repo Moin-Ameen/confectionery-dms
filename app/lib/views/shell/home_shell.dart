@@ -5,7 +5,10 @@ import '../../config/app_config.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/permissions.dart';
 import '../../controllers/sync_controller.dart';
+import '../../controllers/base_controller.dart';
 import '../../controllers/tracking_controller.dart';
+import '../../controllers/user_controller.dart';
+import '../../services/notification_service.dart';
 import '../../models/user.dart';
 import '../widgets/common.dart';
 import '../widgets/update_sheet.dart';
@@ -33,6 +36,14 @@ class _HomeShellState extends State<HomeShell> {
     Future.delayed(const Duration(seconds: 3), () {
       if (mounted) checkForUpdate(context);
     });
+    // admin phone: allow notifications for GPS alerts
+    final u = Session.user;
+    if (u != null && u.role.isAdminLevel) {
+      NotificationService.instance.requestPermission();
+      final tracking = context.read<TrackingController>();
+      final users = context.read<UserController>();
+      Future.delayed(const Duration(seconds: 5), () => tracking.notifyNewAlerts(users.nameOf));
+    }
   }
 
   @override

@@ -19,6 +19,9 @@ class SyncController extends BaseController {
   Timer? _timer;
   StreamSubscription<List<ConnectivityResult>>? _sub;
 
+  /// Called after new data arrived from the server (e.g. GPS alert notifications).
+  void Function()? onPulled;
+
   bool get configured => _sync.configured;
   DateTime? get lastSyncAt => _s.lastSyncAt;
 
@@ -58,7 +61,10 @@ class SyncController extends BaseController {
     syncing = false;
     lastMessage = r.ok ? 'Synced: ${r.pushed} sent, ${r.pulled} received' : r.message;
     await refreshPending();
-    if (r.pulled > 0) BaseController.notifyAll();
+    if (r.pulled > 0) {
+      BaseController.notifyAll();
+      onPulled?.call();
+    }
     notifyListeners();
     return r.ok;
   }

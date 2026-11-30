@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../config/app_config.dart';
+import '../../controllers/accounts_controller.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/inventory_controller.dart';
 import '../../controllers/permissions.dart';
@@ -46,7 +47,7 @@ class PurchasesView extends StatelessWidget {
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text('${p.isReturn ? 'Return' : 'Purchase'} #${p.no} · ${inv.companyName(p.companyId)}',
                             style: const TextStyle(fontWeight: FontWeight.w600)),
-                        Text('${dateTimeFmt(p.date)} · ${p.items.length} items',
+                        Text('${dateTimeFmt(p.date)} · ${p.items.length} items · ${p.paymentLabel}',
                             style: const TextStyle(fontSize: 12, color: AppColors.muted)),
                       ]),
                     ),
@@ -116,6 +117,9 @@ class PurchasesView extends StatelessWidget {
           KV('Gross', money(p.gross)),
           if (p.discount > 0) KV('Discount', money(p.discount)),
           KV('Net amount', money(p.net), bold: true),
+          KV('Payment', p.paymentLabel),
+          if (p.paid > 0) KV(p.isReturn ? 'Cash received' : 'Paid', money(p.paid)),
+          KV(p.isReturn ? 'Less from khata' : 'On khata (credit)', money(p.credit)),
         ]),
       ),
     );
@@ -133,6 +137,8 @@ class _PurchaseFormState extends State<PurchaseForm> {
   final Purchase p = Purchase(id: newId(), no: 0, companyId: '');
   final _disc = TextEditingController();
   final _note = TextEditingController();
+  final _paid = TextEditingController();
+  String _payMode = 'credit'; // credit / cash / partial
   bool _saving = false;
 
   Future<void> _addItem(InventoryController inv, [PurchaseItem? existing]) async {
@@ -223,6 +229,20 @@ class _PurchaseFormState extends State<PurchaseForm> {
     setState(() => _saving = true);
     p.discount = double.tryParse(_disc.text) ?? 0;
     p.note = _note.text.trim();
+    p.paid = switch (_payMode) {
+      'cash' => p.net,
+      'partial' => double.tryParse(_paid.text) ?? 0,
+      _ => 0,
+    };
+    if (_payMode == 'partial' && (p.paid <= 0 || p.paid >= p.net)) {
+      setState(() => _saving = false);
+      showSnack(context, 'Partial amount must be between 0 and ${num0(p.net)}', error: true);
+      return;
+    }
+    if (p.paid > 0 && p.payAccountId.isEmpty) {
+      final cash = context.read<AccountsController>().cashBankAccounts;
+      if (cash.isNotEmpty) p.payAccountId = cash.first.id;
+    }
     final err = await context.read<InventoryController>().savePurchase(p);
     if (!mounted) return;
     setState(() => _saving = false);
@@ -294,13 +314,47 @@ class _PurchaseFormState extends State<PurchaseForm> {
         const Gap(),
         TextField(controller: _note, decoration: const InputDecoration(labelText: 'Note / company bill no.')),
         const Gap(),
-        AppCard(
-          child: Column(children: [
-            KV('Gross', money(p.gross)),
-            KV('Discount', money(p.discount)),
-            KV('Net payable', money(p.net), bold: true),
-          ]),
+        SectionTitle(p.isReturn ? 'Refund' : 'Payment'),
+        SegmentedButton<String>(
+          segments: [
+            const ButtonSegment(value: 'credit', label: Text('Credit (khata)'), icon: Icon(Icons.menu_book_rounded)),
+            ButtonSegment(value: 'cash', label: Text(p.isReturn ? 'Cash back' : 'Cash'), icon: const Icon(Icons.payments_rounded)),
+            const ButtonSegment(value: 'partial', label: Text('Partial')),
+          ],
+          selected: {_payMode},
+          onSelectionChanged: (v) => setState(() => _payMode = v.first),
         ),
+        if (_payMode != 'credit') ...[
+          const Gap(),
+          Builder(builder: (context) {
+            final accs = context.watch<AccountsController>().cashBankAccounts;
+            if (p.payAccountId.isEmpty && accs.isNotEmpty) p.payAccountId = accs.first.id;
+            return DropdownButtonFormField<String>(
+              value: accs.any((a) => a.id == p.payAccountId) ? p.payAccountId : null,
+              decoration: InputDecoration(labelText: p.isReturn ? 'Received in' : 'Paid from'),
+              items: [for (final a in accs) DropdownMenuItem(value: a.id, child: Text(a.name))],
+              onChanged: (v) => setState(() => p.payAccountId = v ?? ''),
+            );
+          }),
+        ],
+        if (_payMode == 'partial') ...[
+          const Gap(),
+          NumField(_paid, p.isReturn ? 'Cash received now' : 'Paid now (${AppConfig.currency})', onChanged: (_) => setState(() {})),
+        ],
+        const Gap(),
+        Builder(builder: (_) {
+          final paidNow = _payMode == 'cash' ? p.net : (_payMode == 'partial' ? (double.tryParse(_paid.text) ?? 0) : 0.0);
+          final toKhata = (p.net - paidNow) < 0 ? 0.0 : p.net - paidNow;
+          return AppCard(
+            child: Column(children: [
+              KV('Gross', money(p.gross)),
+              KV('Discount', money(p.discount)),
+              KV('Net amount', money(p.net), bold: true),
+              KV(p.isReturn ? 'Cash received' : 'Paid now', money(paidNow), color: AppColors.green),
+              KV(p.isReturn ? 'Less from company khata' : 'Goes to company khata', money(toKhata), color: AppColors.amber),
+            ]),
+          );
+        }),
         const Gap(20),
         FilledButton.icon(
           onPressed: _saving ? null : _save,
