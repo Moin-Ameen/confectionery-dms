@@ -168,7 +168,7 @@ class ReportController extends BaseController {
           ? mine.fold(0.0, (s, o) => s + o.net)
           : mine.where((o) => o.isInvoiced).fold(0.0, (s, o) => s + o.net);
       final productive = mine.map((o) => o.shopId).toSet().length;
-      final total = u.routeId.isEmpty ? shops.activeShops.length : shops.shopsOnRoute(u.routeId).length;
+      final total = shops.activeShops.where((x) => u.allRouteIds.contains(x.routeId)).length;
       final rec = recovery.recoveries
           .where((r) => r.salesmanId == u.id && _inMonth(r.date, month))
           .fold(0.0, (s, r) => s + r.amount);

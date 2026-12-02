@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../config/app_config.dart';
 import '../../controllers/auth_controller.dart';
+import '../../controllers/inventory_controller.dart';
 import '../../controllers/permissions.dart';
 import '../../controllers/shop_controller.dart';
 import '../../controllers/user_controller.dart';
@@ -10,6 +11,7 @@ import '../../models/base_model.dart';
 import '../../models/user.dart';
 import '../shell/shell_page.dart';
 import '../widgets/common.dart';
+import '../widgets/product_image.dart';
 
 const roleColors = {
   UserRole.owner: AppColors.navy,
@@ -95,6 +97,8 @@ class _UserFormState extends State<UserForm> {
   final _cSale = TextEditingController();
   final _cRec = TextEditingController();
   final _maxRate = TextEditingController();
+  final _maxUp = TextEditingController();
+  final _credit = TextEditingController();
 
   @override
   void initState() {
@@ -109,7 +113,58 @@ class _UserFormState extends State<UserForm> {
     _cSale.text = u.commissionSalePct == 0 ? '' : '${u.commissionSalePct}';
     _cRec.text = u.commissionRecoveryPct == 0 ? '' : '${u.commissionRecoveryPct}';
     _maxRate.text = u.maxRateDiscountPct == 0 ? '' : '${u.maxRateDiscountPct}';
+    _maxUp.text = u.maxRateIncreasePct == 0 ? '' : '${u.maxRateIncreasePct}';
+    _credit.text = u.creditLimit == 0 ? '' : u.creditLimit.toStringAsFixed(0);
     if (!u.customPermissions) u.permissions = defaultPermissions(u.role);
+  }
+
+  Future<void> _pickProducts(BuildContext context) async {
+    final inv = context.read<InventoryController>();
+    final all = inv.activeProducts;
+    final sel = {...u.productIds};
+    var allMode = sel.isEmpty;
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => SizedBox(
+          height: MediaQuery.of(c).size.height * 0.8,
+          child: Column(children: [
+            SwitchListTile(
+              title: const Text('All products', style: TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: const Text('Off = only the ticked products'),
+              value: allMode,
+              onChanged: (v) => set(() => allMode = v),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: ListView(children: [
+                for (final p in all)
+                  CheckboxListTile(
+                    enabled: !allMode,
+                    value: allMode || sel.contains(p.id),
+                    onChanged: (v) => set(() => v == true ? sel.add(p.id) : sel.remove(p.id)),
+                    secondary: ProductThumb(imageId: p.imageId, name: p.name, size: 36),
+                    title: Text(p.name),
+                    subtitle: Text(inv.companyName(p.companyId)),
+                  ),
+              ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: FilledButton(
+                onPressed: () {
+                  setState(() => u.productIds = allMode ? [] : sel.toList());
+                  Navigator.pop(c);
+                },
+                child: Text(allMode ? 'Use all products' : 'Assign ${sel.length} products'),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
   }
 
   Future<void> _save() async {
@@ -121,6 +176,8 @@ class _UserFormState extends State<UserForm> {
     u.commissionSalePct = double.tryParse(_cSale.text) ?? 0;
     u.commissionRecoveryPct = double.tryParse(_cRec.text) ?? 0;
     u.maxRateDiscountPct = (double.tryParse(_maxRate.text) ?? 0).clamp(0, 100).toDouble();
+    u.maxRateIncreasePct = (double.tryParse(_maxUp.text) ?? 0).clamp(0, 1000).toDouble();
+    u.creditLimit = (double.tryParse(_credit.text) ?? 0).clamp(0, double.infinity).toDouble();
     // custom only if different from role defaults
     final def = defaultPermissions(u.role);
     u.customPermissions = !(u.permissions.length == def.length && u.permissions.containsAll(def));
@@ -183,21 +240,49 @@ class _UserFormState extends State<UserForm> {
               ),
         ]),
         if (u.role.isField) ...[
-          const SectionTitle('Route, van & targets'),
-          DropdownButtonFormField<String>(
-            value: shops.routes.any((r) => r.id == u.routeId) ? u.routeId : '',
-            decoration: const InputDecoration(labelText: 'Route'),
-            items: [
-              const DropdownMenuItem(value: '', child: Text('All routes')),
-              for (final r in shops.routes) DropdownMenuItem(value: r.id, child: Text(r.name)),
-            ],
-            onChanged: (v) => setState(() => u.routeId = v ?? ''),
-          ),
+          const SectionTitle('Routes (own portal – sees only these shops)'),
+          if (shops.routes.isEmpty)
+            const Text('Create routes first (Routes screen)', style: TextStyle(color: AppColors.red, fontSize: 12)),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final r in shops.routes)
+              FilterChip(
+                label: Text('${r.name} (${shops.shopsOnRoute(r.id).length})'),
+                selected: u.allRouteIds.contains(r.id),
+                onSelected: (v) => setState(() {
+                  final ids = u.allRouteIds;
+                  v ? ids.add(r.id) : ids.remove(r.id);
+                  u.routeIds = ids.toList();
+                  u.routeId = u.routeIds.isEmpty ? '' : u.routeIds.first;
+                }),
+              ),
+          ]),
+          if (u.allRouteIds.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text('No route = this user sees no shops', style: TextStyle(color: AppColors.amber, fontSize: 12)),
+            ),
+          if (u.role == UserRole.booker) ...[
+            const SectionTitle('Products this booker sells'),
+            AppCard(
+              onTap: () => _pickProducts(context),
+              child: Row(children: [
+                const Icon(Icons.inventory_2_rounded, color: AppColors.blue),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    u.productIds.isEmpty ? 'All products' : '${u.productIds.length} products assigned',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                const Text('Change', style: TextStyle(color: AppColors.blue)),
+              ]),
+            ),
+          ],
           if (u.role == UserRole.salesman) ...[
             const Gap(),
             TextField(controller: _van, decoration: const InputDecoration(labelText: 'Van no.')),
           ],
-          const Gap(),
+          const SectionTitle('Targets & commission'),
           NumField(_target, 'Monthly target (${AppConfig.currency})'),
           const Gap(),
           Row(children: [
@@ -206,13 +291,31 @@ class _UserFormState extends State<UserForm> {
             Expanded(child: NumField(_cRec, 'Commission on recovery %')),
           ]),
           if (isOwnerEditing) ...[
-            const Gap(),
+            const SectionTitle('Rate limits (set by owner)'),
+            Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: _maxRate,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Max % below TP', helperText: '0 = cannot reduce'),
+                ),
+              ),
+              const Gap(),
+              Expanded(
+                child: TextField(
+                  controller: _maxUp,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Max % above TP', helperText: '0 = cannot increase'),
+                ),
+              ),
+            ]),
+            const SectionTitle('Total credit limit (all his shops together)'),
             TextField(
-              controller: _maxRate,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Max rate reduction below TP (%)',
-                helperText: 'e.g. 3 = can sell down to 3% below TP · empty / 0 = must sell at TP',
+              controller: _credit,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                labelText: 'Credit limit (${AppConfig.currency})',
+                helperText: 'Orders that take his shops\' total udhaar above this need admin approval · 0 = no limit',
               ),
             ),
           ],

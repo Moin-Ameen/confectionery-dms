@@ -36,10 +36,10 @@ class _ShopsViewState extends State<ShopsView> {
     final me = auth.user!;
     if (!_init) {
       _init = true;
-      if (me.role.isField && me.routeId.isNotEmpty) _route = me.routeId;
+      // own portal: list already has only this user's routes
     }
     final balances = acc.allShopBalances();
-    final list = shops.shops
+    final list = shops.myShops
         .where((s) =>
             (_route == null || s.routeId == _route) &&
             (_q.isEmpty ||
@@ -70,7 +70,7 @@ class _ShopsViewState extends State<ShopsView> {
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: ChoiceChip(label: const Text('All routes'), selected: _route == null, onSelected: (_) => setState(() => _route = null)),
             ),
-            for (final r in shops.routes)
+            for (final r in shops.myRoutes)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: ChoiceChip(
@@ -170,6 +170,9 @@ class ShopDetailView extends StatelessWidget {
     final auth = context.watch<AuthController>();
     final s = shops.shop(shopId);
     if (s == null) return const Scaffold(body: EmptyState(text: 'Shop not found'));
+    if (!shops.canSeeShop(s.id)) {
+      return Scaffold(appBar: AppBar(), body: const EmptyState(icon: Icons.lock_outline_rounded, text: 'This shop is not on your routes'));
+    }
     final cc = shops.creditCheck(s.id, 0);
     final bills = shops.pendingBills(s.id);
     return Scaffold(
@@ -298,7 +301,7 @@ class _ShopFormState extends State<ShopForm> {
     final shops = context.watch<ShopController>();
     final auth = context.watch<AuthController>();
     // only admin-level users may change the credit limit
-    final canLimit = auth.user!.role.isAdminLevel || auth.user!.role == UserRole.accountant;
+    final canLimit = auth.user!.role.isAdminLevel; // only admin decides credit limits
     return Scaffold(
       appBar: AppBar(title: Text(isNew ? 'New Shop' : 'Edit Shop')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
@@ -315,21 +318,30 @@ class _ShopFormState extends State<ShopForm> {
         ]),
         const Gap(),
         DropdownButtonFormField<String>(
-          value: shops.routes.any((r) => r.id == s.routeId) ? s.routeId : null,
+          value: shops.myRoutes.any((r) => r.id == s.routeId) ? s.routeId : null,
           decoration: const InputDecoration(labelText: 'Route'),
-          items: [for (final r in shops.routes) DropdownMenuItem(value: r.id, child: Text(r.name))],
+          items: [for (final r in shops.myRoutes) DropdownMenuItem(value: r.id, child: Text(r.name))],
           onChanged: (v) => setState(() => s.routeId = v ?? ''),
         ),
         const Gap(),
-        TextField(
-          controller: _limit,
-          enabled: canLimit,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(
-            labelText: 'Credit limit (${AppConfig.currency}) – 0 = no limit',
-            helperText: canLimit ? 'Orders above this limit are blocked / sent for admin override' : 'Only admin can change the limit',
+        if (canLimit)
+          TextField(
+            controller: _limit,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: 'Credit limit (${AppConfig.currency}) – 0 = no limit',
+              helperText: 'Orders above this limit need admin approval',
+            ),
+          )
+        else
+          AppCard(
+            child: Text(
+              isNew
+                  ? 'Credit limit will be set by admin${shops.defaultCreditLimit > 0 ? ' (default ${money(shops.defaultCreditLimit)})' : ''}'
+                  : 'Credit limit: ${s.creditLimit > 0 ? money(s.creditLimit) : 'not set'} (set by admin)',
+              style: const TextStyle(fontSize: 12, color: AppColors.muted),
+            ),
           ),
-        ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Active'),

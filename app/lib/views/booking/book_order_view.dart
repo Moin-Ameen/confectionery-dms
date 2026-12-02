@@ -64,10 +64,14 @@ class _BookOrderViewState extends State<BookOrderView> {
 
   Future<void> _pickShop(ShopController shops) async {
     final me = context.read<AuthController>().user!;
-    var list = shops.activeShops;
+    var list = shops.myActiveShops;
     if (me.role.isField && me.routeId.isNotEmpty) {
       // own route first
       list = [...list.where((s) => s.routeId == me.routeId), ...list.where((s) => s.routeId != me.routeId)];
+    }
+    if (list.isEmpty) {
+      showSnack(context, 'No shops for you – ask admin to assign your route', error: true);
+      return;
     }
     final s = await pickFromList<Shop>(
       context,
@@ -112,6 +116,24 @@ class _BookOrderViewState extends State<BookOrderView> {
         }
         err = await oc.book(shopId: _shopId, items: items, notes: _notes.text.trim(), requestOverride: true);
       }
+      if (err == 'BOOKER_LIMIT' && mounted) {
+        final me = context.read<AuthController>().user!;
+        final used = shops.userExposure(me);
+        final amt = items.fold(0.0, (s, i) => s + i.amount);
+        final send = await confirmDialog(
+          context,
+          'Your credit limit crossed',
+          'Udhaar of all your shops ${money(used)} + this order ${money(amt)} = ${money(used + amt)}\n'
+              'Your limit: ${money(me.creditLimit)}\n\nSend this order to admin for approval?',
+          ok: 'Send to admin',
+          color: AppColors.amber,
+        );
+        if (!send) {
+          setState(() => _saving = false);
+          return;
+        }
+        err = await oc.book(shopId: _shopId, items: items, notes: _notes.text.trim(), requestOverride: true);
+      }
     }
     if (!mounted) return;
     setState(() => _saving = false);
@@ -138,7 +160,7 @@ class _BookOrderViewState extends State<BookOrderView> {
     final items = _items(oc, inv);
     final total = items.fold(0.0, (s, i) => s + i.amount);
     final cc = shop == null ? null : shops.creditCheck(shop.id, total);
-    final products = inv.activeProducts
+    final products = inv.myProducts
         .where((p) => (_q.isEmpty || p.name.toLowerCase().contains(_q)) && (!_onlySelected || (_cart[p.id] ?? 0) > 0))
         .toList();
 
@@ -354,11 +376,12 @@ class _BookOrderViewState extends State<BookOrderView> {
 
   Future<void> _editRate(Product p, OrderController oc) async {
     final min = oc.minRate(p);
+    final max = oc.maxRate(p);
     final current = _rates[p.id] ?? p.tp;
     final v = await promptText(
       context,
       'Rate for ${p.name}',
-      hint: 'TP ${num2(p.tp)} · lowest allowed ${num2(min)}',
+      hint: 'TP ${num2(p.tp)} · allowed ${num2(min)} – ${max.isInfinite ? 'any' : num2(max)}',
       initial: current.toStringAsFixed(2),
       number: true,
     );
@@ -370,6 +393,10 @@ class _BookOrderViewState extends State<BookOrderView> {
     }
     if (r + 0.0001 < min) {
       showSnack(context, 'Lowest rate you can give is ${num2(min)} (TP ${num2(p.tp)})', error: true);
+      return;
+    }
+    if (r - 0.0001 > max) {
+      showSnack(context, 'Highest rate you can give is ${num2(max)} (TP ${num2(p.tp)})', error: true);
       return;
     }
     setState(() {

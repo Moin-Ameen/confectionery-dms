@@ -13,6 +13,7 @@ import '../admin/invoice_designer_view.dart';
 import '../admin/settings_view.dart';
 import '../admin/users_view.dart';
 import '../booking/book_order_view.dart';
+import '../booking/credit_limits_view.dart';
 import '../booking/routes_view.dart';
 import '../booking/schemes_view.dart';
 import '../booking/shops_view.dart';
@@ -65,6 +66,7 @@ final List<ScreenDef> screens = [
   // Booking
   ScreenDef(Scr.booking, Icons.add_shopping_cart_rounded, Groups.booking, () => const BookOrderView()),
   ScreenDef(Scr.shops, Icons.storefront_rounded, Groups.booking, () => const ShopsView()),
+  ScreenDef(Scr.creditLimits, Icons.credit_score_rounded, Groups.booking, () => const CreditLimitsView()),
   ScreenDef(Scr.routes, Icons.alt_route_rounded, Groups.booking, () => const RoutesView()),
   ScreenDef(Scr.schemes, Icons.local_offer_rounded, Groups.booking, () => const SchemesView()),
   // Dispatch

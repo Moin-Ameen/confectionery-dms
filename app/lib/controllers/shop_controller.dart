@@ -1,6 +1,7 @@
 import '../models/base_model.dart';
 import '../models/order.dart';
 import '../models/shop.dart';
+import '../models/user.dart';
 import '../services/local_db.dart';
 import 'accounts_controller.dart';
 import 'base_controller.dart';
@@ -77,6 +78,13 @@ class ShopController extends BaseController {
       return 'Khata no. already used by another shop';
     }
     final old = isNew ? null : shop(s.id);
+    final admin = Session.user?.role.isAdminLevel ?? false;
+    if (!admin) {
+      // only admin decides credit limits
+      s.creditLimit = isNew ? defaultCreditLimit : (old?.creditLimit ?? 0);
+    } else if (isNew && s.creditLimit == 0) {
+      s.creditLimit = defaultCreditLimit;
+    }
     await db.put(Col.shops, s.toMap());
     var details = s.name;
     if (old != null && old.creditLimit != s.creditLimit) {
@@ -85,6 +93,84 @@ class ShopController extends BaseController {
     await log(isNew ? 'created' : 'edited', 'Shop', refId: s.id, details: details);
     changed();
     return null;
+  }
+
+  // ---------------- Own portal (booker / salesman see only their shops) ----------------
+  /// null = sees everything (owner, manager, office staff).
+  Set<String>? get _myRouteIds {
+    final u = Session.user;
+    if (u == null || !u.role.isField) return null;
+    return u.allRouteIds;
+  }
+
+  /// Shops of invoices this field user has to deliver (even if not on their route).
+  Set<String> get _myDeliveryShops {
+    final me = Session.userId;
+    return {
+      for (final m in db.all(Col.orders))
+        if (toS(m['salesmanId']) == me) toS(m['shopId'])
+    };
+  }
+
+  List<Shop> get myShops {
+    final r = _myRouteIds;
+    if (r == null) return shops;
+    final extra = _myDeliveryShops;
+    return shops.where((s) => r.contains(s.routeId) || extra.contains(s.id)).toList();
+  }
+
+  List<Shop> get myActiveShops => myShops.where((s) => s.active).toList();
+
+  bool canSeeShop(String shopId) {
+    final r = _myRouteIds;
+    if (r == null) return true;
+    final s = shop(shopId);
+    return s != null && (r.contains(s.routeId) || _myDeliveryShops.contains(shopId));
+  }
+
+  List<RouteModel> get myRoutes {
+    final r = _myRouteIds;
+    if (r == null) return routes;
+    return routes.where((x) => r.contains(x.id)).toList();
+  }
+
+  /// Total outstanding of a booker's shops (for the booker credit limit).
+  double userExposure(AppUser u) {
+    final ids = u.allRouteIds;
+    final bal = accounts.allShopBalances();
+    var t = 0.0;
+    for (final s in shops) {
+      if (ids.contains(s.routeId)) t += bal[s.id] ?? 0;
+    }
+    return t;
+  }
+
+  /// Credit limit given automatically to new shops (set by admin, synced to all phones).
+  double get defaultCreditLimit => toD(db.get(Col.appSettings, 'general')?['defaultCreditLimit']);
+
+  Future<void> setDefaultCreditLimit(double v) async {
+    final m = Map<String, dynamic>.from(db.get(Col.appSettings, 'general') ?? {'id': 'general'});
+    m['id'] = 'general';
+    m['defaultCreditLimit'] = v;
+    await db.put(Col.appSettings, m);
+    await log('edited', 'Credit limit', details: 'Default for new shops: ${v.toStringAsFixed(0)}');
+    changed();
+  }
+
+  /// Admin: set many shops' limits at once.
+  Future<void> setLimits(Map<String, double> limits) async {
+    final changedNames = <String>[];
+    for (final e in limits.entries) {
+      final s = shop(e.key);
+      if (s == null || (s.creditLimit - e.value).abs() < 0.5) continue;
+      changedNames.add('${s.name}: ${s.creditLimit.toStringAsFixed(0)} → ${e.value.toStringAsFixed(0)}');
+      s.creditLimit = e.value;
+      await db.put(Col.shops, s.toMap());
+    }
+    if (changedNames.isNotEmpty) {
+      await log('edited', 'Credit limits', details: changedNames.join('; '));
+      changed();
+    }
   }
 
   // ---------------- Credit ----------------

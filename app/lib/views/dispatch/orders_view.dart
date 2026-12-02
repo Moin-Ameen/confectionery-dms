@@ -290,6 +290,17 @@ class OrderDetailView extends StatelessWidget {
           ),
         ],
         const Gap(20),
+        if (auth.can(Scr.orders, PermAction.approve) &&
+            o.status != OrderStatus.rejected &&
+            o.status != OrderStatus.cancelled &&
+            o.status != OrderStatus.pending) ...[
+          OutlinedButton.icon(
+            icon: const Icon(Icons.price_change_rounded),
+            label: Text(o.isInvoiced ? 'Edit invoice rates' : 'Edit rates'),
+            onPressed: () => _editRates(context, o),
+          ),
+          const Gap(8),
+        ],
         if (o.status == OrderStatus.approved && (auth.can(Scr.orders, PermAction.approve) || auth.can(Scr.loadSheets, PermAction.add)))
           FilledButton.icon(
             icon: const Icon(Icons.receipt_long_rounded),
@@ -350,4 +361,70 @@ class OrderDetailView extends StatelessWidget {
       ]),
     );
   }
+}
+
+
+/// Admin: change rates up / down on an order or an invoice (invoice difference goes to the shop khata).
+Future<void> _editRates(BuildContext context, SaleOrder o) async {
+  final inv = context.read<InventoryController>();
+  final oc = context.read<OrderController>();
+  final ctrls = {for (final i in o.items) i.productId: TextEditingController(text: i.rate.toStringAsFixed(2))};
+  final reason = TextEditingController();
+  await showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (c) => Padding(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.of(c).viewInsets.bottom + 20),
+      child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(o.isInvoiced ? 'Edit rates · Invoice ${o.invoiceLabel}' : 'Edit rates · Order #${o.no}',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          if (o.isInvoiced)
+            const Text('The difference is posted to the shop khata and shown in invoice tracking.',
+                style: TextStyle(fontSize: 12, color: AppColors.muted)),
+          const Gap(),
+          for (final i in o.items)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(children: [
+                ProductThumb(imageId: inv.product(i.productId)?.imageId ?? '', name: inv.productName(i.productId), size: 38),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(inv.productName(i.productId), style: const TextStyle(fontWeight: FontWeight.w600)),
+                    Text('${inv.product(i.productId)?.packLabel(i.qty) ?? i.qty} · TP ${num2(i.listRate)}',
+                        style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+                  ]),
+                ),
+                SizedBox(
+                  width: 100,
+                  child: TextField(
+                    controller: ctrls[i.productId],
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(labelText: 'Rate', isDense: true),
+                  ),
+                ),
+              ]),
+            ),
+          TextField(controller: reason, decoration: const InputDecoration(labelText: 'Reason (optional)')),
+          const Gap(16),
+          FilledButton.icon(
+            icon: const Icon(Icons.check_rounded),
+            label: const Text('Save rates'),
+            onPressed: () async {
+              final rates = <String, double>{};
+              for (final e in ctrls.entries) {
+                final v = double.tryParse(e.value.text);
+                if (v != null) rates[e.key] = v;
+              }
+              final err = await oc.editRates(o, rates, reason.text);
+              if (!c.mounted) return;
+              if (handleResult(c, err, success: 'Rates updated')) Navigator.pop(c);
+            },
+          ),
+        ]),
+      ),
+    ),
+  );
 }

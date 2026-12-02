@@ -38,7 +38,7 @@ class _RecoveryViewState extends State<RecoveryView> {
 
   Future<void> _add(ShopController shops, RecoveryController rc) async {
     final me = context.read<AuthController>().user!;
-    var list = shops.activeShops;
+    var list = shops.myActiveShops;
     if (me.routeId.isNotEmpty) {
       list = [...list.where((s) => s.routeId == me.routeId), ...list.where((s) => s.routeId != me.routeId)];
     }

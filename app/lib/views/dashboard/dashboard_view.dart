@@ -31,8 +31,8 @@ class DashboardView extends StatelessWidget {
     final isField = u.role.isField;
     final seeMoney = auth.can(Scr.finReports) || u.role == UserRole.owner;
 
-    final todayRoutes = shops.routes.where((r) => r.isToday()).toList();
-    final myRouteShops = u.routeId.isEmpty ? shops.activeShops.length : shops.shopsOnRoute(u.routeId).length;
+    final todayRoutes = shops.myRoutes.where((r) => r.isToday()).toList();
+    final myRouteShops = shops.myActiveShops.length;
 
     final hour = DateTime.now().hour;
     final greet = hour < 12 ? 'Good morning' : (hour < 17 ? 'Good afternoon' : 'Good evening');
@@ -136,8 +136,8 @@ class DashboardView extends StatelessWidget {
                 const SectionTitle('My day'),
                 AppCard(
                   child: Column(children: [
-                    KV('My route', u.routeId.isEmpty ? 'All routes' : shops.routeName(u.routeId)),
-                    KV('Shops on my route', '$myRouteShops'),
+                    KV('My routes', u.allRouteIds.isEmpty ? 'Not assigned – ask admin' : u.allRouteIds.map(shops.routeName).join(', ')),
+                    KV('My shops', '$myRouteShops'),
                     if (u.vanName.isNotEmpty) KV('Van', u.vanName),
                     KV('Today\'s routes', todayRoutes.isEmpty ? '-' : todayRoutes.map((r) => r.name).join(', ')),
                   ]),
@@ -461,7 +461,7 @@ class _RouteCredit extends StatelessWidget {
   Widget build(BuildContext context) {
     final shops = context.watch<ShopController>();
     final acc = context.watch<AccountsController>();
-    final list = user.routeId.isEmpty ? shops.activeShops : shops.shopsOnRoute(user.routeId);
+    final list = shops.myActiveShops;
     final bal = acc.allShopBalances();
     var total = 0.0;
     var over = 0;
@@ -488,6 +488,9 @@ class _RouteCredit extends StatelessWidget {
               Text(money(total), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
               Text('$withBal shops owe · $over over limit',
                   style: TextStyle(fontSize: 12, color: over > 0 ? AppColors.red : AppColors.muted)),
+              if (user.creditLimit > 0)
+                Text('My credit limit ${money(user.creditLimit)} · left ${money((user.creditLimit - total).clamp(0, double.infinity))}',
+                    style: TextStyle(fontSize: 12, color: total > user.creditLimit ? AppColors.red : AppColors.green)),
             ]),
           ),
           const Icon(Icons.chevron_right_rounded, color: AppColors.muted),

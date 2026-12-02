@@ -51,6 +51,18 @@ class AppUser implements BaseModel {
 
   /// Max % a booker may reduce the rate below TP (set by owner). 0 = no reduction allowed.
   double maxRateDiscountPct;
+
+  /// Max % a booker may raise the rate above TP (set by owner). 0 = no increase allowed.
+  double maxRateIncreasePct;
+
+  /// Routes this booker / salesman works on (their own portal shows only these shops).
+  List<String> routeIds;
+
+  /// Products this booker may sell. Empty = all products.
+  List<String> productIds;
+
+  /// Total udhaar (outstanding of all their shops) this booker may give. 0 = no limit.
+  double creditLimit;
   DateTime createdAt;
 
   AppUser({
@@ -69,9 +81,18 @@ class AppUser implements BaseModel {
     this.commissionRecoveryPct = 0,
     this.monthlyTarget = 0,
     this.maxRateDiscountPct = 0,
+    this.maxRateIncreasePct = 0,
+    List<String>? routeIds,
+    List<String>? productIds,
+    this.creditLimit = 0,
     DateTime? createdAt,
-  })  : permissions = permissions ?? <String>{},
+  })  : routeIds = routeIds ?? [],
+        productIds = productIds ?? [],
+        permissions = permissions ?? <String>{},
         createdAt = createdAt ?? DateTime.now();
+
+  /// All routes of the user (keeps the old single routeId in step).
+  Set<String> get allRouteIds => {...routeIds, if (routeId.isNotEmpty) routeId};
 
   String get initials {
     final parts = name.trim().split(RegExp(r'\s+'));
@@ -97,6 +118,10 @@ class AppUser implements BaseModel {
         'commissionRecoveryPct': commissionRecoveryPct,
         'monthlyTarget': monthlyTarget,
         'maxRateDiscountPct': maxRateDiscountPct,
+        'maxRateIncreasePct': maxRateIncreasePct,
+        'routeIds': routeIds,
+        'productIds': productIds,
+        'creditLimit': creditLimit,
         'createdAt': createdAt.toIso8601String(),
       };
 
@@ -116,6 +141,13 @@ class AppUser implements BaseModel {
         commissionRecoveryPct: toD(m['commissionRecoveryPct']),
         monthlyTarget: toD(m['monthlyTarget']),
         maxRateDiscountPct: toD(m['maxRateDiscountPct']),
+        maxRateIncreasePct: toD(m['maxRateIncreasePct']),
+        // older records had a single routeId
+        routeIds: toSList(m['routeIds']).isNotEmpty
+            ? toSList(m['routeIds'])
+            : (toS(m['routeId']).isEmpty ? <String>[] : [toS(m['routeId'])]),
+        productIds: toSList(m['productIds']),
+        creditLimit: toD(m['creditLimit']),
         createdAt: toDt(m['createdAt']),
       );
 }

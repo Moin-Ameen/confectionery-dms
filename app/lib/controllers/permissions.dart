@@ -16,6 +16,7 @@ class Scr {
   static const shops = 'shops';
   static const booking = 'booking';
   static const schemes = 'schemes';
+  static const creditLimits = 'creditLimits';
   // Dispatch
   static const orders = 'orders';
   static const invoices = 'invoices';
@@ -50,7 +51,7 @@ class Scr {
 
   static const all = [
     dashboard, products, companies, purchases, stock, vanStock, adjust, alerts,
-    routes, shops, booking, schemes, orders, invoices, loadSheets, delivery, returns,
+    routes, shops, creditLimits, booking, schemes, orders, invoices, loadSheets, delivery, returns,
     recovery, slips, outstanding, chartAccounts, vouchers, ledgers, cashbook, expenses, finReports,
     salesmanReport, performance, commission, liveMap, routeHistory, gpsAlerts, users, activityLog, invoiceDesign, settings,
   ];
@@ -68,6 +69,7 @@ class Scr {
     shops: 'Shops & Credit',
     booking: 'Book Order',
     schemes: 'Schemes',
+    creditLimits: 'Credit Limits',
     orders: 'Orders & Approval',
     invoices: 'Invoices',
     loadSheets: 'Load Sheets',

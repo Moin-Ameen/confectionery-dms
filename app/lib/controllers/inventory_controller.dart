@@ -2,6 +2,7 @@ import '../config/app_config.dart';
 import '../models/accounts.dart';
 import '../models/base_model.dart';
 import '../models/product.dart';
+import '../models/user.dart';
 import '../services/local_db.dart';
 import 'accounts_controller.dart';
 import 'base_controller.dart';
@@ -64,6 +65,14 @@ class InventoryController extends BaseController {
   }
 
   List<Product> get activeProducts => products.where((p) => p.active).toList();
+
+  /// Products the current user may sell (booker with assigned products sees only those).
+  List<Product> get myProducts {
+    final u = Session.user;
+    if (u == null || u.role != UserRole.booker || u.productIds.isEmpty) return activeProducts;
+    final ids = u.productIds.toSet();
+    return activeProducts.where((p) => ids.contains(p.id)).toList();
+  }
 
   Product? product(String id) {
     for (final p in products) {

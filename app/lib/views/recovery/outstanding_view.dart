@@ -29,9 +29,12 @@ class _OutstandingViewState extends State<OutstandingView> {
     final me = context.watch<AuthController>().user!;
     if (!_init) {
       _init = true;
-      if (me.role.isField && me.routeId.isNotEmpty) _route = me.routeId;
+      // own portal: only this user's shops are listed
     }
-    final rows = rc.aging().where((r) => _route == null || shops.shop(r.shopId)?.routeId == _route).toList();
+    final rows = rc
+        .aging()
+        .where((r) => shops.canSeeShop(r.shopId) && (_route == null || shops.shop(r.shopId)?.routeId == _route))
+        .toList();
     final total = rows.fold(0.0, (s, r) => s + r.balance);
     double sum(double Function(AgingRow) f) => rows.fold(0.0, (s, r) => s + f(r));
 
@@ -71,7 +74,7 @@ class _OutstandingViewState extends State<OutstandingView> {
               padding: const EdgeInsets.only(right: 8),
               child: ChoiceChip(label: const Text('All'), selected: _route == null, onSelected: (_) => setState(() => _route = null)),
             ),
-            for (final r in shops.routes)
+            for (final r in shops.myRoutes)
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: ChoiceChip(label: Text(r.name), selected: _route == r.id, onSelected: (_) => setState(() => _route = r.id)),

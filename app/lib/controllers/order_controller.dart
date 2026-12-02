@@ -77,7 +77,16 @@ class OrderController extends BaseController {
     return p.tp * (1 - pct / 100);
   }
 
-  /// Error message if any line is below the allowed rate.
+  /// Highest rate the current user may give for a product.
+  double maxRate(Product p) {
+    final u = Session.user;
+    if (u == null) return p.tp;
+    if (u.role.isAdminLevel) return double.infinity;
+    final pct = u.maxRateIncreasePct.clamp(0, 1000);
+    return p.tp * (1 + pct / 100);
+  }
+
+  /// Error message if any line is outside the allowed rate range.
   String? rateError(List<OrderItem> items) {
     for (final i in items) {
       final p = inv.product(i.productId);
@@ -86,6 +95,10 @@ class OrderController extends BaseController {
       final min = minRate(p);
       if (i.rate + 0.0001 < min) {
         return '${p.name}: lowest allowed rate is ${min.toStringAsFixed(2)} (TP ${p.tp.toStringAsFixed(2)})';
+      }
+      final max = maxRate(p);
+      if (i.rate - 0.0001 > max) {
+        return '${p.name}: highest allowed rate is ${max.toStringAsFixed(2)} (TP ${p.tp.toStringAsFixed(2)})';
       }
     }
     return null;
@@ -126,15 +139,23 @@ class OrderController extends BaseController {
     );
     final cc = shops.creditCheck(shopId, o.net);
     if (cc.exceeds && !requestOverride) return 'CREDIT_LIMIT';
+    // booker's total credit limit (all his shops together)
+    var bookerOver = false;
+    if (me != null && !me.role.isAdminLevel && me.creditLimit > 0) {
+      final exposure = shops.userExposure(me);
+      bookerOver = exposure + o.net > me.creditLimit;
+      if (bookerOver && !requestOverride) return 'BOOKER_LIMIT';
+    }
     if (direct) {
       // owner / manager: approved directly (their own override if limit crossed)
       o.status = OrderStatus.approved;
       o.approvedBy = Session.userId;
       o.creditOverridden = cc.exceeds;
-    } else if (cc.exceeds) {
+    } else if (cc.exceeds || bookerOver) {
       o.creditHold = true;
     }
-    o.addEvent('booked', Session.userId, o.creditHold ? 'Credit limit crossed – override requested' : '');
+    o.addEvent('booked', Session.userId,
+        o.creditHold ? (bookerOver && !cc.exceeds ? 'Booker credit limit crossed – override requested' : 'Credit limit crossed – override requested') : '');
     if (direct) o.addEvent('approved', Session.userId, o.creditOverridden ? 'Direct approval (credit limit override)' : 'Direct approval');
     final loc = await tracking.checkIn(PingKind.orderCheckIn, o.id, 'Order #${o.no} – ${shop.name}');
     if (loc != null) {
@@ -285,6 +306,40 @@ class OrderController extends BaseController {
       changed();
       return 'Invoices made, but dispatch failed: $err';
     }
+    return null;
+  }
+
+  /// Change rates (up or down) on an order or an existing invoice.
+  /// On an invoice the difference is posted to the shop khata & sales. Every change is tracked.
+  Future<String?> editRates(SaleOrder o, Map<String, double> rates, String reason) async {
+    if (o.status == OrderStatus.rejected || o.status == OrderStatus.cancelled) return 'This order is closed';
+    final oldNet = o.net;
+    final changes = <String>[];
+    for (final i in o.items) {
+      final r = rates[i.productId];
+      if (r == null || (r - i.rate).abs() < 0.0001) continue;
+      if (r <= 0) return '${inv.productName(i.productId)}: rate must be more than zero';
+      changes.add('${inv.productName(i.productId)} ${i.rate.toStringAsFixed(2)} → ${r.toStringAsFixed(2)}');
+      i.rate = r;
+    }
+    if (changes.isEmpty) return 'No rate changed';
+    final rErr = rateError(o.items);
+    if (rErr != null) return rErr;
+    if (o.isInvoiced) {
+      await accounts.postInvoiceEdit(
+        refId: o.id,
+        shopId: o.shopId,
+        netDiff: oldNet - o.net,
+        costDiff: 0,
+        narration: 'Invoice ${o.invoiceLabel} rate change – ${shops.shopName(o.shopId)}',
+      );
+    }
+    o.addEvent('rate', Session.userId,
+        '${changes.join(', ')}${reason.trim().isEmpty ? '' : ' – ${reason.trim()}'} · ${_money(oldNet)} → ${_money(o.net)}');
+    await db.put(Col.orders, o.toMap());
+    await log('edited', o.isInvoiced ? 'Invoice rates' : 'Order rates', refId: o.id,
+        details: '${o.isInvoiced ? o.invoiceLabel : '#${o.no}'}: ${changes.join(', ')}');
+    changed();
     return null;
   }
 

@@ -103,6 +103,13 @@ class PdfService {
   // ---------------- A4 / A5 ----------------
   double _f(InvoiceSettings s, double size) => size * s.fontScale;
 
+  /// Light tint of [c] (PDF fills ignore alpha, so blend with white instead).
+  PdfColor _tint(PdfColor c, double amount) => PdfColor(
+        1 - (1 - c.red) * amount,
+        1 - (1 - c.green) * amount,
+        1 - (1 - c.blue) * amount,
+      );
+
   pw.Widget _qr(String data, double size) =>
       pw.BarcodeWidget(barcode: pw.Barcode.qrCode(), data: data, width: size, height: size, drawText: false);
 
@@ -180,7 +187,7 @@ class PdfService {
   List<pw.Widget> _body(PrintDoc d, InvoiceSettings s, List<pw.MemoryImage?> photos, bool withPhotos) {
     final color = PdfColor.fromInt(s.color);
     final minimal = s.template == 'minimal';
-    final light = minimal ? PdfColors.white : PdfColor(color.red, color.green, color.blue, 0.08);
+    final light = minimal ? PdfColors.white : _tint(color, 0.08);
     final headBg = minimal ? PdfColors.white : (s.template == 'modern' ? PdfColors.grey800 : color);
     final headTxt = minimal ? PdfColors.black : PdfColors.white;
 
@@ -258,7 +265,7 @@ class PdfService {
             padding: const pw.EdgeInsets.all(8),
             decoration: pw.BoxDecoration(
               color: s.template == 'modern' ? light : null,
-              border: minimal ? null : pw.Border.all(color: PdfColor(color.red, color.green, color.blue, 0.35), width: 0.6),
+              border: minimal ? null : pw.Border.all(color: _tint(color, 0.35), width: 0.6),
               borderRadius: pw.BorderRadius.circular(4),
             ),
             child: pw.Column(children: [

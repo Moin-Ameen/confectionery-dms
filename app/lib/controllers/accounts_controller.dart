@@ -477,11 +477,22 @@ class AccountsController extends BaseController {
     required String narration,
   }) async {
     if (netDiff.abs() < 0.01 && costDiff.abs() < 0.01) return;
+    // positive diff = invoice went down (return / lower rate); negative = invoice went up (higher rate)
+    final up = netDiff < 0;
+    final n = netDiff.abs();
+    final c = costDiff.abs();
+    final costUp = costDiff < 0;
     await post(type: VoucherType.invoiceEdit, refId: refId, narration: narration, lines: [
-      VoucherLine(accountId: _id(SysAcc.sales), debit: netDiff),
-      VoucherLine(accountId: _id(SysAcc.receivable), credit: netDiff, partyType: PartyType.shop, partyId: shopId),
-      VoucherLine(accountId: _id(SysAcc.inventory), debit: costDiff),
-      VoucherLine(accountId: _id(SysAcc.cogs), credit: costDiff),
+      VoucherLine(accountId: _id(SysAcc.sales), debit: up ? 0 : n, credit: up ? n : 0),
+      VoucherLine(
+        accountId: _id(SysAcc.receivable),
+        debit: up ? n : 0,
+        credit: up ? 0 : n,
+        partyType: PartyType.shop,
+        partyId: shopId,
+      ),
+      VoucherLine(accountId: _id(SysAcc.inventory), debit: costUp ? 0 : c, credit: costUp ? c : 0),
+      VoucherLine(accountId: _id(SysAcc.cogs), debit: costUp ? c : 0, credit: costUp ? 0 : c),
     ]);
   }
 

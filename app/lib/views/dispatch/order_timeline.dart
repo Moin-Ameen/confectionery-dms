@@ -32,6 +32,7 @@ class OrderTimeline extends StatelessWidget {
     'returned': ('Delivered with return', Icons.assignment_return_rounded, AppColors.amber),
     'cancelled': ('Fully returned', Icons.block_rounded, AppColors.red),
     'recovery': ('Recovery', Icons.payments_rounded, AppColors.green),
+    'rate': ('Rate changed', Icons.price_change_rounded, AppColors.purple),
   };
 
   @override

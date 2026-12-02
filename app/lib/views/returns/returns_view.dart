@@ -180,7 +180,7 @@ class _ReturnFormState extends State<ReturnForm> {
       body: ListView(padding: const EdgeInsets.all(16), children: [
         AppCard(
           onTap: () async {
-            var list = shops.activeShops;
+            var list = shops.myActiveShops;
             if (me.role.isField && me.routeId.isNotEmpty) {
               list = [...list.where((s) => s.routeId == me.routeId), ...list.where((s) => s.routeId != me.routeId)];
             }
@@ -204,7 +204,7 @@ class _ReturnFormState extends State<ReturnForm> {
               label: const Text('Add item'),
               onPressed: () async {
                 final p = await pickFromList<Product>(context,
-                    title: 'Returned product', items: inv.activeProducts, label: (x) => x.name, subtitle: (x) => 'TP ${num2(x.tp)}',
+                    title: 'Returned product', items: inv.myProducts, label: (x) => x.name, subtitle: (x) => 'TP ${num2(x.tp)}',
                     leading: (x) => ProductThumb(imageId: x.imageId, name: x.name, size: 40));
                 if (p != null) setState(() => _items.add(ReturnItem(productId: p.id, qty: p.piecesPerBox, rate: p.tp)));
               },

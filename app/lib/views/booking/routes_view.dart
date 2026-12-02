@@ -21,7 +21,7 @@ class RoutesView extends StatelessWidget {
     final users = context.watch<UserController>();
     final auth = context.watch<AuthController>();
     final today = weekDays[DateTime.now().weekday - 1];
-    final list = shops.routes;
+    final list = shops.myRoutes;
     return ShellPage(
       title: 'Routes – Day-wise Plan',
       fab: auth.can(Scr.routes, PermAction.add)
