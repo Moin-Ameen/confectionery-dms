@@ -7,6 +7,7 @@ import '../../controllers/auth_controller.dart';
 import '../../controllers/base_controller.dart';
 import '../../controllers/recovery_controller.dart';
 import '../../controllers/shop_controller.dart';
+import '../../models/order.dart';
 import '../../models/recovery.dart';
 import '../../models/shop.dart';
 import '../shell/shell_page.dart';
@@ -59,7 +60,7 @@ class _RecoveryViewState extends State<RecoveryView> {
       context,
       title: '${shop.name} – pending bills',
       items: bills,
-      label: (b) => 'Bill #${b.order.invoiceNo}  ·  ${money(b.pending)}',
+      label: (b) => 'Bill ${b.order.invoiceLabel}  ·  ${money(b.pending)}',
       subtitle: (b) => '${dateFmt(b.order.invoicedAt ?? b.order.date)} · ${b.ageDays} days old · bill ${num0(b.order.net)}',
     );
     if (bill == null || !mounted) return;
@@ -71,7 +72,7 @@ class _RecoveryViewState extends State<RecoveryView> {
       builder: (c) => Padding(
         padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.of(c).viewInsets.bottom + 20),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('${shop.name} · Bill #${bill.order.invoiceNo}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+          Text('${shop.name} · Bill ${bill.order.invoiceLabel}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
           Text('Khata ${shop.khataNo} · pending ${money(bill.pending)}', style: const TextStyle(color: AppColors.muted)),
           const Gap(),
           TextField(
@@ -215,7 +216,7 @@ class _RecoveryViewState extends State<RecoveryView> {
           padding: const EdgeInsets.symmetric(vertical: 8),
           decoration: BoxDecoration(color: statusColor(r.status).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
           child: Column(children: [
-            Text('#${r.billNo}', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: statusColor(r.status))),
+            Text(invoiceLabelOf(r.billNo), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: statusColor(r.status))),
           ]),
         ),
         const SizedBox(width: 12),
@@ -234,7 +235,7 @@ class _RecoveryViewState extends State<RecoveryView> {
           IconButton(
             icon: const Icon(Icons.delete_outline_rounded, color: AppColors.red, size: 20),
             onPressed: () async {
-              final ok = await confirmDialog(context, 'Remove entry', 'Remove bill #${r.billNo} from today\'s slip?');
+              final ok = await confirmDialog(context, 'Remove entry', 'Remove bill ${invoiceLabelOf(r.billNo)} from today\'s slip?');
               if (!ok) return;
               final err = await rc.remove(r);
               if (context.mounted) handleResult(context, err);

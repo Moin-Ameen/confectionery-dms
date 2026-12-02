@@ -7,6 +7,7 @@ import '../../controllers/permissions.dart';
 import '../../controllers/recovery_controller.dart';
 import '../../controllers/shop_controller.dart';
 import '../../controllers/user_controller.dart';
+import '../../models/order.dart';
 import '../../models/recovery.dart';
 import '../../models/user.dart';
 import '../../services/bt_printer_service.dart';
@@ -109,7 +110,7 @@ class SlipDetailView extends StatelessWidget {
       headers: ['Shop', 'Bill No.', 'Khata No.', 'Bill Amount', 'Recovered', 'Status'],
       rows: [
         for (final r in sum.lines)
-          [shops.shopName(r.shopId), '${r.billNo}', r.khataNo, num0(r.billAmount), num0(r.amount), r.status],
+          [shops.shopName(r.shopId), invoiceLabelOf(r.billNo), r.khataNo, num0(r.billAmount), num0(r.amount), r.status],
       ],
       totals: [
         MapEntry('Total (${sum.bills} bills)', money(sum.totalBill)),
@@ -180,7 +181,7 @@ class SlipDetailView extends StatelessWidget {
                 for (final r in sum.lines)
                   DataRow(cells: [
                     DataCell(Text(shops.shopName(r.shopId))),
-                    DataCell(Text('${r.billNo}')),
+                    DataCell(Text(invoiceLabelOf(r.billNo))),
                     DataCell(Text(r.khataNo)),
                     DataCell(Text(num0(r.billAmount))),
                     DataCell(Text(num0(r.amount))),

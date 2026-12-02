@@ -4,56 +4,79 @@ import 'package:provider/provider.dart';
 import '../../controllers/inventory_controller.dart';
 import '../../controllers/shop_controller.dart';
 import '../../controllers/user_controller.dart';
+import '../../models/invoice_settings.dart';
 import '../../models/order.dart';
 import '../../services/bt_printer_service.dart';
+import '../../services/invoice_settings_store.dart';
 import '../../services/pdf_service.dart';
 import '../widgets/common.dart';
+import 'invoices_view.dart';
 
-/// Builds the invoice / order document for PDF, WhatsApp and Bluetooth print.
-PrintDoc orderDoc(BuildContext context, SaleOrder o) {
+/// Builds the invoice / order document (PDF, WhatsApp, Bluetooth) using the client's Invoice Designer settings.
+PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}) {
   final inv = context.read<InventoryController>();
   final shops = context.read<ShopController>();
   final users = context.read<UserController>();
+  final s = settings ?? loadInvoiceSettings();
   final shop = shops.shop(o.shopId);
-  final isInvoice = o.isInvoiced;
+  final isInvoice = o.isInvoiced || o.invoiceNo > 0;
+  final shopName = shop?.name ?? '-';
+
+  final headers = <String>[
+    'Item',
+    'Qty',
+    if (s.showFreeCol) 'Free',
+    if (s.showRateCol) 'Rate',
+    if (s.showDiscCol) 'Disc%',
+    'Amount',
+  ];
+  final rows = <List<String>>[
+    for (final i in o.items)
+      [
+        inv.productName(i.productId),
+        inv.product(i.productId)?.packLabel(i.qty) ?? '${i.qty}',
+        if (s.showFreeCol) '${i.freeQty}',
+        if (s.showRateCol) num2(i.rate),
+        if (s.showDiscCol) num2(i.discountPct),
+        num0(i.amount),
+      ]
+  ];
+
+  final balance = isInvoice ? shops.outstanding(o.shopId) : 0.0;
   return PrintDoc(
     title: isInvoice ? 'INVOICE' : 'ORDER',
-    number: '#${isInvoice ? o.invoiceNo : o.no}',
+    number: isInvoice ? o.invoiceLabel : 'Order #${o.no}',
     date: o.invoicedAt ?? o.date,
+    isInvoice: isInvoice,
+    qrData: isInvoice ? invoiceQrData(o, shopName) : '',
+    rowImageIds: [for (final i in o.items) inv.product(i.productId)?.imageId ?? ''],
     partyLines: [
-      shop?.name ?? '-',
+      shopName,
       if ((shop?.khataNo ?? '').isNotEmpty) 'Khata: ${shop!.khataNo}',
+      if ((shop?.owner ?? '').isNotEmpty) 'Owner: ${shop!.owner}',
       if ((shop?.phone ?? '').isNotEmpty) 'Phone: ${shop!.phone}',
       if ((shop?.area ?? '').isNotEmpty) 'Area: ${shop!.area}',
-      if (o.bookerId.isNotEmpty) 'Booker: ${users.nameOf(o.bookerId)}',
-      if (o.salesmanId.isNotEmpty) 'Salesman: ${users.nameOf(o.salesmanId)}',
+      if (isInvoice) 'Order #${o.no}',
+      if (s.showBooker && o.bookerId.isNotEmpty) 'Booker: ${users.nameOf(o.bookerId)}',
+      if (s.showSalesman && o.salesmanId.isNotEmpty) 'Delivery: ${users.nameOf(o.salesmanId)}',
     ],
-    headers: ['Item', 'Qty', 'Free', 'Rate', 'Disc%', 'Amount'],
-    rows: [
-      for (final i in o.items)
-        [
-          inv.productName(i.productId),
-          inv.product(i.productId)?.packLabel(i.qty) ?? '${i.qty}',
-          '${i.freeQty}',
-          num2(i.rate),
-          num2(i.discountPct),
-          num0(i.amount),
-        ]
-    ],
+    headers: headers,
+    rows: rows,
     totals: [
       MapEntry('Gross', money(o.gross)),
       if (o.itemDiscount > 0) MapEntry('Scheme discount', money(o.itemDiscount)),
       if (o.extraDiscount > 0) MapEntry('Extra discount', money(o.extraDiscount)),
       MapEntry('Net amount', money(o.net)),
-      if (isInvoice) MapEntry('Previous balance', money(shops.outstanding(o.shopId) - o.net)),
-      if (isInvoice) MapEntry('Total khata balance', money(shops.outstanding(o.shopId))),
+      if (isInvoice && s.showPrevBalance) MapEntry('Previous balance', money(balance - o.net)),
+      if (isInvoice && s.showPrevBalance) MapEntry('Total khata balance', money(balance)),
     ],
     note: o.notes,
   );
 }
 
-Future<void> shareOrder(BuildContext context, SaleOrder o) =>
-    PdfService.instance.share(orderDoc(context, o), '${o.isInvoiced ? 'invoice' : 'order'}_${o.no}.pdf');
+String _file(SaleOrder o) => '${o.invoiceNo > 0 ? o.invoiceLabel : 'order_${o.no}'}.pdf';
+
+Future<void> shareOrder(BuildContext context, SaleOrder o) => PdfService.instance.share(orderDoc(context, o), _file(o));
 
 Future<void> printOrder(BuildContext context, SaleOrder o) => PdfService.instance.printDoc(orderDoc(context, o));
 

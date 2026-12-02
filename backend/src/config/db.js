@@ -4,11 +4,11 @@ const { MongoClient } = require('mongodb');
 const SYNC_COLLECTIONS = [
   'users', 'companies', 'products', 'stock_moves', 'purchases', 'routes', 'shops', 'schemes', 'orders',
   'load_sheets', 'returns', 'recoveries', 'recovery_slips', 'accounts', 'vouchers', 'pings', 'activity_logs',
-  'alerts',
+  'alerts', 'app_settings',
 ];
 
 /** Collections whose `no` field is a running number reserved from the server. */
-const NUMBERED_COLLECTIONS = ['orders', 'purchases', 'load_sheets', 'returns', 'vouchers'];
+const NUMBERED_COLLECTIONS = ['orders', 'purchases', 'load_sheets', 'returns', 'vouchers', 'invoices'];
 
 let client;
 let db;

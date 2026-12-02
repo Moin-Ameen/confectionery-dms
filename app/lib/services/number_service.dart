@@ -9,7 +9,7 @@ class NumberService {
   static final NumberService instance = NumberService._();
 
   /// Collections whose `no` is a running number (must match backend NUMBERED_COLLECTIONS).
-  static const numbered = ['orders', 'purchases', 'load_sheets', 'returns', 'vouchers'];
+  static const numbered = ['orders', 'purchases', 'load_sheets', 'returns', 'vouchers', 'invoices'];
   static const blockSize = 50;
   static const lowWater = 15;
 

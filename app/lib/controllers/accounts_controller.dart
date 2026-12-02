@@ -57,13 +57,17 @@ class AccountsController extends BaseController {
     ['5390', 'Other Expenses', 'expense', SysAcc.otherExp],
   ];
 
+  /// System accounts have the SAME id on every phone ("sys-cash", "sys-sales" ...),
+  /// so vouchers from all phones post to one account after sync.
+  static String sysId(String key) => 'sys-$key';
+
   Future<void> ensureChart() async {
-    final existing = accounts.map((a) => a.sysKey).toSet();
+    final ids = db.all(Col.accounts).map((m) => toS(m['id'])).toSet();
     final toAdd = <Map<String, dynamic>>[];
     for (final c in _chart) {
-      if (existing.contains(c[3])) continue;
+      if (ids.contains(sysId(c[3]))) continue;
       toAdd.add(Account(
-        id: newId(),
+        id: sysId(c[3]),
         code: c[0],
         name: c[1],
         type: AccountType.values.byName(c[2]),
@@ -74,24 +78,47 @@ class AccountsController extends BaseController {
     }
     if (toAdd.isNotEmpty) await db.putMany(Col.accounts, toAdd);
     _aCache = null;
+    _vCache = null;
   }
 
   // ---------------- Accounts ----------------
+  /// Old builds created system accounts with a random id on each phone.
+  /// Those duplicates are hidden and mapped to the shared "sys-..." account.
+  Map<String, String> _alias = {};
+
+  String canon(String id) {
+    accounts; // builds the alias map
+    return _alias[id] ?? id;
+  }
+
   List<Account> get accounts {
     if (_aCache != null) return _aCache!;
-    final l = db.all(Col.accounts).map(Account.fromMap).toList();
+    final all = db.all(Col.accounts).map(Account.fromMap).toList();
+    final ids = all.map((a) => a.id).toSet();
+    final alias = <String, String>{};
+    final l = <Account>[];
+    for (final a in all) {
+      if (a.sysKey.isNotEmpty && a.id != sysId(a.sysKey) && ids.contains(sysId(a.sysKey))) {
+        alias[a.id] = sysId(a.sysKey); // old duplicate
+        continue;
+      }
+      l.add(a);
+    }
     l.sort((a, b) => a.code.compareTo(b.code));
+    _alias = alias;
     return _aCache = l;
   }
 
   Account? byId(String id) {
+    final c = canon(id);
     for (final a in accounts) {
-      if (a.id == id) return a;
+      if (a.id == c) return a;
     }
     return null;
   }
 
-  Account sys(String key) => accounts.firstWhere((a) => a.sysKey == key);
+  Account sys(String key) =>
+      accounts.firstWhere((a) => a.id == sysId(key), orElse: () => accounts.firstWhere((a) => a.sysKey == key));
 
   List<Account> get cashBankAccounts => accounts.where((a) => a.isCash || a.isBank).toList();
   List<Account> get expenseAccounts =>
@@ -118,7 +145,14 @@ class AccountsController extends BaseController {
 
   List<Voucher> get vouchers {
     if (_vCache != null) return _vCache!;
+    accounts; // alias map
     final l = db.all(Col.vouchers).map(Voucher.fromMap).toList();
+    for (final v in l) {
+      for (final line in v.lines) {
+        final c = _alias[line.accountId];
+        if (c != null) line.accountId = c;
+      }
+    }
     l.sort((a, b) => b.date.compareTo(a.date));
     return _vCache = l;
   }
@@ -202,6 +236,7 @@ class AccountsController extends BaseController {
 
   /// Natural-sign balance (debit-normal accounts positive when Dr > Cr).
   double balance(String accountId, {DateTime? from, DateTime? to}) {
+    accountId = canon(accountId);
     final acc = byId(accountId);
     var dr = 0.0, cr = 0.0;
     for (final e in _lines(from: from, to: to)) {
@@ -216,6 +251,7 @@ class AccountsController extends BaseController {
 
   /// Party balance on a given control account (shop khata = receivable, Dr positive).
   double partyBalance(String partyType, String partyId, {String? accountId}) {
+    if (accountId != null) accountId = canon(accountId);
     var dr = 0.0, cr = 0.0;
     for (final e in _lines()) {
       final l = e.value;
@@ -242,6 +278,7 @@ class AccountsController extends BaseController {
   }
 
   List<LedgerRow> ledger({String? accountId, String? partyType, String? partyId, DateTime? from, DateTime? to}) {
+    if (accountId != null) accountId = canon(accountId);
     final acc = accountId == null ? null : byId(accountId);
     final debitNormal = partyType != null ? partyType != PartyType.company : (acc?.type.debitNormal ?? true);
     bool match(VoucherLine l) {

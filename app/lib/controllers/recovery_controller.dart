@@ -1,5 +1,6 @@
 import '../config/app_config.dart';
 import '../models/base_model.dart';
+import '../models/order.dart';
 import '../models/recovery.dart';
 import '../models/tracking.dart';
 import '../services/local_db.dart';
@@ -90,7 +91,7 @@ class RecoveryController extends BaseController {
     final slip = await todaySlip(Session.userId);
     if (slip.status != SlipStatus.open) return 'Today\'s slip is already submitted';
     if (linesOf(slip.id).any((r) => r.orderId == orderId && orderId.isNotEmpty)) {
-      return 'Bill #$billNo is already on today\'s slip';
+      return 'Bill ${invoiceLabelOf(billNo)} is already on today\'s slip';
     }
     final shop = shops.shop(shopId);
     final r = Recovery(
@@ -104,14 +105,14 @@ class RecoveryController extends BaseController {
       amount: amount,
       slipId: slip.id,
     );
-    final loc = await tracking.checkIn(PingKind.recoveryCheckIn, r.id, 'Recovery bill #$billNo – ${shop?.name ?? ''}');
+    final loc = await tracking.checkIn(PingKind.recoveryCheckIn, r.id, 'Recovery bill ${invoiceLabelOf(billNo)} – ${shop?.name ?? ''}');
     if (loc != null) {
       r.lat = loc.$1;
       r.lng = loc.$2;
     }
     await db.put(Col.recoveries, r.toMap());
     await log('created', 'Recovery', refId: r.id,
-        details: 'Bill #$billNo ${shop?.name ?? ''} ${AppConfig.currency} ${amount.toStringAsFixed(0)} (${r.status})');
+        details: 'Bill ${invoiceLabelOf(billNo)} ${shop?.name ?? ''} ${AppConfig.currency} ${amount.toStringAsFixed(0)} (${r.status})');
     changed();
     return null;
   }
@@ -120,7 +121,7 @@ class RecoveryController extends BaseController {
     final s = slip(r.slipId);
     if (s != null && s.status != SlipStatus.open) return 'Slip already submitted';
     await db.delete(Col.recoveries, r.id);
-    await log('deleted', 'Recovery', refId: r.id, details: 'Bill #${r.billNo}');
+    await log('deleted', 'Recovery', refId: r.id, details: 'Bill ${invoiceLabelOf(r.billNo)}');
     changed();
     return null;
   }

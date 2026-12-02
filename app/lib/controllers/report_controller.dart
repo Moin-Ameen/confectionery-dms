@@ -13,6 +13,7 @@ import 'user_controller.dart';
 
 class DashboardData {
   final double todaySale;
+  final int todayOrders;
   final double todayRecovery;
   final double stockValue;
   final double outstanding;
@@ -27,6 +28,7 @@ class DashboardData {
 
   DashboardData({
     required this.todaySale,
+    required this.todayOrders,
     required this.todayRecovery,
     required this.stockValue,
     required this.outstanding,
@@ -92,16 +94,34 @@ class ReportController extends BaseController {
     final today = DateTime(now.year, now.month, now.day);
     final u = Session.user;
     final sid = (u != null && u.role == UserRole.salesman) ? u.id : null;
+    final bid = (u != null && u.role == UserRole.booker) ? u.id : null;
+
+    // booker: own bookings by booking date; others: invoices
+    final all = orders.orders;
+    List<SaleOrder> bookedOn(DateTime d) {
+      final k = dayKey(d);
+      return all
+          .where((o) =>
+              o.bookerId == bid &&
+              dayKey(o.date) == k &&
+              o.status != OrderStatus.rejected &&
+              o.status != OrderStatus.cancelled)
+          .toList();
+    }
+
+    double saleOn(DateTime d) => bid != null
+        ? bookedOn(d).fold(0.0, (s, o) => s + o.net)
+        : orders.invoicesOn(d, salesmanId: sid).fold(0.0, (s, o) => s + o.net);
 
     final last7 = <MapEntry<String, double>>[];
     for (var i = 6; i >= 0; i--) {
       final d = today.subtract(Duration(days: i));
-      final v = orders.invoicesOn(d, salesmanId: sid).fold(0.0, (s, o) => s + o.net);
-      last7.add(MapEntry(dayKey(d), v));
+      last7.add(MapEntry(dayKey(d), saleOn(d)));
     }
     final balances = accounts.allShopBalances().values.fold(0.0, (s, v) => s + v);
     return DashboardData(
-      todaySale: orders.invoicesOn(today, salesmanId: sid).fold(0.0, (s, o) => s + o.net),
+      todaySale: saleOn(today),
+      todayOrders: bid != null ? bookedOn(today).length : orders.invoicesOn(today, salesmanId: sid).length,
       todayRecovery: recovery.recoveredOn(today, salesmanId: sid),
       stockValue: inv.stockValue,
       outstanding: balances,

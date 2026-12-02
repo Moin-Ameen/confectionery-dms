@@ -25,10 +25,11 @@ class Col {
   static const pings = 'pings';
   static const logs = 'activity_logs';
   static const alerts = 'alerts';
+  static const appSettings = 'app_settings';
 
   static const all = [
     users, companies, products, stockMoves, purchases, routes, shops, schemes, orders,
-    loadSheets, returns, recoveries, slips, accounts, vouchers, pings, logs, alerts,
+    loadSheets, returns, recoveries, slips, accounts, vouchers, pings, logs, alerts, appSettings,
   ];
 }
 

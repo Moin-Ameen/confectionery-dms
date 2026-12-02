@@ -12,6 +12,9 @@ import '../../models/user.dart';
 import '../../services/bt_printer_service.dart';
 import '../../services/settings_service.dart';
 import '../shell/shell_page.dart';
+import '../../controllers/permissions.dart';
+import '../../services/invoice_settings_store.dart';
+import '../shell/home_shell.dart';
 import '../widgets/common.dart';
 import '../widgets/update_sheet.dart';
 import '../../controllers/update_controller.dart';
@@ -124,31 +127,20 @@ class _SettingsViewState extends State<SettingsView> {
 
         // ---- Business ----
         if (canEdit) ...[
-          const SectionTitle('Business details (on invoices)'),
+          const SectionTitle('Business & invoice design'),
           AppCard(
-            child: Column(children: [
-              TextField(controller: _name, decoration: const InputDecoration(labelText: 'Business name')),
-              const Gap(),
-              TextField(controller: _addr, decoration: const InputDecoration(labelText: 'Address')),
-              const Gap(),
-              TextField(controller: _phone, decoration: const InputDecoration(labelText: 'Phone')),
-              const Gap(),
-              TextField(controller: _footer, decoration: const InputDecoration(labelText: 'Invoice footer')),
-              const Gap(),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: () {
-                    s.businessName = _name.text.trim();
-                    s.businessAddress = _addr.text.trim();
-                    s.businessPhone = _phone.text.trim();
-                    s.invoiceFooter = _footer.text.trim();
-                    showSnack(context, 'Business details saved');
-                    setState(() {});
-                  },
-                  child: const Text('Save details'),
-                ),
+            onTap: () => openScreen(Scr.invoiceDesign),
+            child: Row(children: [
+              const Icon(Icons.design_services_rounded, color: AppColors.blue),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(loadInvoiceSettings().businessName, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  const Text('Logo, business details, invoice layout, paper size, QR …',
+                      style: TextStyle(fontSize: 12, color: AppColors.muted)),
+                ]),
               ),
+              const Icon(Icons.chevron_right_rounded),
             ]),
           ),
         ],

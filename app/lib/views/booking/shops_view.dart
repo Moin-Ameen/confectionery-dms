@@ -244,7 +244,7 @@ class ShopDetailView extends StatelessWidget {
               child: Row(children: [
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Bill #${b.order.invoiceNo}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                    Text('Bill ${b.order.invoiceLabel}', style: const TextStyle(fontWeight: FontWeight.w600)),
                     Text('${dateFmt(b.order.invoicedAt ?? b.order.date)} · ${b.ageDays} days · bill ${num0(b.order.net)}',
                         style: const TextStyle(fontSize: 12, color: AppColors.muted)),
                   ]),

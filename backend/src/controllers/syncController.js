@@ -164,13 +164,25 @@ async function reserve(req, res, next) {
     const key = `no:${col}`;
 
     // never hand out a number already used (e.g. data created before the server existed)
-    const top = await db
-      .collection(col)
-      .find({}, { projection: { 'data.no': 1 } })
-      .sort({ 'data.no': -1 })
-      .limit(1)
-      .toArray();
-    const maxUsed = Number(top[0]?.data?.no) || 0;
+    let maxUsed;
+    if (col === 'invoices') {
+      // invoice series starts at 1001 and lives inside orders.data.invoiceNo
+      const top = await db
+        .collection('orders')
+        .find({}, { projection: { 'data.invoiceNo': 1 } })
+        .sort({ 'data.invoiceNo': -1 })
+        .limit(1)
+        .toArray();
+      maxUsed = Math.max(1000, Number(top[0]?.data?.invoiceNo) || 0);
+    } else {
+      const top = await db
+        .collection(col)
+        .find({}, { projection: { 'data.no': 1 } })
+        .sort({ 'data.no': -1 })
+        .limit(1)
+        .toArray();
+      maxUsed = Number(top[0]?.data?.no) || 0;
+    }
     await counters.updateOne({ _id: key }, { $max: { value: maxUsed } }, { upsert: true });
 
     const r = await counters.findOneAndUpdate(

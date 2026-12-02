@@ -18,6 +18,7 @@ class Scr {
   static const schemes = 'schemes';
   // Dispatch
   static const orders = 'orders';
+  static const invoices = 'invoices';
   static const loadSheets = 'loadSheets';
   static const delivery = 'delivery';
   // Returns
@@ -44,13 +45,14 @@ class Scr {
   // Admin
   static const users = 'users';
   static const activityLog = 'activityLog';
+  static const invoiceDesign = 'invoiceDesign';
   static const settings = 'settings';
 
   static const all = [
     dashboard, products, companies, purchases, stock, vanStock, adjust, alerts,
-    routes, shops, booking, schemes, orders, loadSheets, delivery, returns,
+    routes, shops, booking, schemes, orders, invoices, loadSheets, delivery, returns,
     recovery, slips, outstanding, chartAccounts, vouchers, ledgers, cashbook, expenses, finReports,
-    salesmanReport, performance, commission, liveMap, routeHistory, gpsAlerts, users, activityLog, settings,
+    salesmanReport, performance, commission, liveMap, routeHistory, gpsAlerts, users, activityLog, invoiceDesign, settings,
   ];
 
   static const titles = {
@@ -67,6 +69,7 @@ class Scr {
     booking: 'Book Order',
     schemes: 'Schemes',
     orders: 'Orders & Approval',
+    invoices: 'Invoices',
     loadSheets: 'Load Sheets',
     delivery: 'Delivery',
     returns: 'Returns',
@@ -87,6 +90,7 @@ class Scr {
     gpsAlerts: 'GPS Alerts',
     users: 'Users & Roles',
     activityLog: 'Activity Log',
+    invoiceDesign: 'Invoice Designer',
     settings: 'Settings & Sync',
   };
 }
@@ -127,6 +131,7 @@ Set<String> defaultPermissions(UserRole role) {
         Scr.finReports: _v,
         Scr.outstanding: _v,
         Scr.slips: _vap,
+        Scr.invoices: _v,
         Scr.purchases: _v,
         Scr.returns: _v,
         Scr.salesmanReport: _v,
@@ -138,6 +143,7 @@ Set<String> defaultPermissions(UserRole role) {
       return _grant({
         Scr.dashboard: _v,
         Scr.slips: _vap,
+        Scr.invoices: _v,
         Scr.cashbook: _va,
         Scr.expenses: _va,
         Scr.outstanding: _v,
@@ -156,6 +162,7 @@ Set<String> defaultPermissions(UserRole role) {
         Scr.adjust: _va,
         Scr.alerts: _v,
         Scr.orders: _v,
+        Scr.invoices: _v,
         Scr.loadSheets: _vae,
         Scr.returns: _vap,
         Scr.settings: _v,
@@ -167,6 +174,9 @@ Set<String> defaultPermissions(UserRole role) {
         Scr.shops: _vae,
         Scr.booking: _va,
         Scr.orders: [PermAction.view, PermAction.edit],
+        Scr.invoices: _v,
+        Scr.delivery: _vae,
+        Scr.vanStock: _v,
         Scr.schemes: _v,
         Scr.outstanding: _v,
         Scr.settings: _v,
@@ -176,6 +186,7 @@ Set<String> defaultPermissions(UserRole role) {
         Scr.dashboard: _v,
         Scr.shops: _v,
         Scr.delivery: _vae,
+        Scr.invoices: _v,
         Scr.vanStock: _v,
         Scr.recovery: _vae,
         Scr.returns: _va,

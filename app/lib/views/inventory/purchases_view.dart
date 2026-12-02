@@ -12,6 +12,7 @@ import '../../models/user.dart';
 import '../../services/pdf_service.dart';
 import '../shell/shell_page.dart';
 import '../widgets/common.dart';
+import '../widgets/product_image.dart';
 
 class PurchasesView extends StatelessWidget {
   const PurchasesView({super.key});
@@ -107,6 +108,7 @@ class PurchasesView extends StatelessWidget {
           for (final i in p.items)
             ListTile(
               contentPadding: EdgeInsets.zero,
+              leading: ProductThumb(imageId: inv.product(i.productId)?.imageId ?? '', name: inv.productName(i.productId), size: 40),
               title: Text(inv.productName(i.productId)),
               subtitle: Text(
                   '${inv.product(i.productId)?.packLabel(i.qty) ?? i.qty}${i.bonus > 0 ? ' + ${i.bonus} bonus' : ''} @ ${num2(i.rate)}'
@@ -151,6 +153,7 @@ class _PurchaseFormState extends State<PurchaseForm> {
         items: candidates,
         label: (x) => x.name,
         subtitle: (x) => 'Stock ${x.packLabel(inv.warehouseQty(x.id))} · Cost ${num2(x.costPrice)}',
+        leading: (x) => ProductThumb(imageId: x.imageId, name: x.name, size: 40),
       );
     }
     if (prod == null || !mounted) return;
@@ -294,6 +297,8 @@ class _PurchaseFormState extends State<PurchaseForm> {
               child: AppCard(
                 onTap: () => _addItem(inv, p.items[i]),
                 child: Row(children: [
+                  ProductThumb(imageId: inv.product(p.items[i].productId)?.imageId ?? '', name: inv.productName(p.items[i].productId), size: 40),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(inv.productName(p.items[i].productId), style: const TextStyle(fontWeight: FontWeight.w600)),

@@ -13,6 +13,7 @@ import '../../models/user.dart';
 import '../../services/pdf_service.dart';
 import '../shell/shell_page.dart';
 import '../widgets/common.dart';
+import '../widgets/product_image.dart';
 import 'orders_view.dart';
 
 class LoadSheetsView extends StatelessWidget {
@@ -75,6 +76,7 @@ class _NewLoadSheetViewState extends State<NewLoadSheetView> {
   String _salesman = '';
   String? _route;
   final Set<String> _selected = {};
+  bool _prefilled = false;
   bool _saving = false;
 
   @override
@@ -83,7 +85,24 @@ class _NewLoadSheetViewState extends State<NewLoadSheetView> {
     final inv = context.watch<InventoryController>();
     final shops = context.watch<ShopController>();
     final users = context.watch<UserController>();
-    final approved = oc.byStatus(OrderStatus.invoiced).where((o) => _route == null || o.routeId == _route).toList();
+    final allInvoiced = oc.byStatus(OrderStatus.invoiced);
+    // deliverer already chosen at "Make invoice" → prefill, don't ask again
+    if (!_prefilled) {
+      _prefilled = true;
+      final counts = <String, int>{};
+      for (final o in allInvoiced) {
+        if (o.salesmanId.isNotEmpty) counts[o.salesmanId] = (counts[o.salesmanId] ?? 0) + 1;
+      }
+      if (counts.isNotEmpty) {
+        _salesman = (counts.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).first.key;
+        _selected.addAll(allInvoiced.where((o) => o.salesmanId == _salesman).map((o) => o.id));
+      }
+    }
+    final approved = allInvoiced
+        .where((o) =>
+            (_route == null || o.routeId == _route) &&
+            (_salesman.isEmpty || o.salesmanId.isEmpty || o.salesmanId == _salesman))
+        .toList();
     final chosen = approved.where((o) => _selected.contains(o.id)).toList();
     final agg = oc.aggregate(chosen);
     final total = chosen.fold(0.0, (s, o) => s + o.net);
@@ -93,10 +112,10 @@ class _NewLoadSheetViewState extends State<NewLoadSheetView> {
       body: ListView(padding: const EdgeInsets.all(16), children: [
         DropdownButtonFormField<String>(
           value: _salesman.isEmpty ? null : _salesman,
-          decoration: const InputDecoration(labelText: 'Salesman (van)'),
+          decoration: const InputDecoration(labelText: 'Deliver by (van)'),
           items: [
-            for (final s in users.salesmen)
-              DropdownMenuItem(value: s.id, child: Text('${s.name}${s.vanName.isEmpty ? '' : ' · ${s.vanName}'}')),
+            for (final s in users.deliverers)
+              DropdownMenuItem(value: s.id, child: Text('${s.name} · ${s.role.label}${s.vanName.isEmpty ? '' : ' · ${s.vanName}'}')),
           ],
           onChanged: (v) => setState(() {
             _salesman = v ?? '';
@@ -145,7 +164,7 @@ class _NewLoadSheetViewState extends State<NewLoadSheetView> {
                 ),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Inv #${o.invoiceNo} ${shops.shopName(o.shopId)}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                    Text('${o.invoiceLabel} ${shops.shopName(o.shopId)}', style: const TextStyle(fontWeight: FontWeight.w600)),
                     Text('${o.items.length} items · ${users.nameOf(o.bookerId)}', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
                   ]),
                 ),
@@ -167,6 +186,8 @@ class _NewLoadSheetViewState extends State<NewLoadSheetView> {
                     child: Row(children: [
                       Icon(short ? Icons.error_rounded : Icons.check_circle_rounded,
                           size: 18, color: short ? AppColors.red : AppColors.green),
+                      const SizedBox(width: 8),
+                      ProductThumb(imageId: p?.imageId ?? '', name: inv.productName(e.key), size: 30),
                       const SizedBox(width: 8),
                       Expanded(child: Text(inv.productName(e.key))),
                       Text(p?.packLabel(e.value) ?? '${e.value}', style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -251,7 +272,15 @@ class LoadSheetDetailView extends StatelessWidget {
         AppCard(
           child: Column(children: [
             for (final e in ls.items.entries)
-              KV(inv.productName(e.key), inv.product(e.key)?.packLabel(e.value) ?? '${e.value}'),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(children: [
+                  ProductThumb(imageId: inv.product(e.key)?.imageId ?? '', name: inv.productName(e.key), size: 30),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(inv.productName(e.key))),
+                  Text(inv.product(e.key)?.packLabel(e.value) ?? '${e.value}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                ]),
+              ),
           ]),
         ),
         SectionTitle('Orders (${orders.length})'),

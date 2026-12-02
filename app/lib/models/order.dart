@@ -75,6 +75,24 @@ class EditLog {
       EditLog(userId: toS(m['userId']), text: toS(m['text']), time: toDt(m['time']));
 }
 
+/// One step in an order / invoice's life (for tracking).
+class OrderEvent {
+  String status; // booked, approved, rejected, invoiced, dispatched, delivered, returned, cancelled
+  String userId;
+  DateTime time;
+  String note;
+
+  OrderEvent({required this.status, required this.userId, DateTime? time, this.note = ''}) : time = time ?? DateTime.now();
+
+  Map<String, dynamic> toMap() => {'status': status, 'userId': userId, 'time': time.toIso8601String(), 'note': note};
+
+  factory OrderEvent.fromMap(Map<String, dynamic> m) =>
+      OrderEvent(status: toS(m['status']), userId: toS(m['userId']), time: toDt(m['time']), note: toS(m['note']));
+}
+
+/// Invoice numbers 1001+ are the separate invoice series (INV-1001); older ones were the order no.
+String invoiceLabelOf(int n) => n <= 0 ? '-' : (n >= 1000 ? 'INV-$n' : '#$n');
+
 class SaleOrder implements BaseModel {
   @override
   final String id;
@@ -101,6 +119,7 @@ class SaleOrder implements BaseModel {
   DateTime? invoicedAt;
   DateTime? deliveredAt;
   List<EditLog> editLog;
+  List<OrderEvent> history;
 
   SaleOrder({
     required this.id,
@@ -125,10 +144,12 @@ class SaleOrder implements BaseModel {
     this.invoicedAt,
     this.deliveredAt,
     List<EditLog>? editLog,
+    List<OrderEvent>? history,
   })  : date = date ?? DateTime.now(),
         items = items ?? [],
         bookedItems = bookedItems ?? [],
-        editLog = editLog ?? [];
+        editLog = editLog ?? [],
+        history = history ?? [];
 
   double get gross => items.fold(0, (s, i) => s + i.gross);
   double get itemDiscount => items.fold(0, (s, i) => s + i.discount);
@@ -136,6 +157,10 @@ class SaleOrder implements BaseModel {
   int get totalPieces => items.fold(0, (s, i) => s + i.qty + i.freeQty);
   bool get isInvoiced => OrderStatus.billed.contains(status);
   bool get rateChanged => items.any((i) => i.rateChanged);
+  String get invoiceLabel => invoiceLabelOf(invoiceNo);
+
+  void addEvent(String status, String userId, [String note = '']) =>
+      history.add(OrderEvent(status: status, userId: userId, note: note));
 
   @override
   Map<String, dynamic> toMap() => {
@@ -161,6 +186,7 @@ class SaleOrder implements BaseModel {
         'invoicedAt': invoicedAt?.toIso8601String(),
         'deliveredAt': deliveredAt?.toIso8601String(),
         'editLog': editLog.map((e) => e.toMap()).toList(),
+        'history': history.map((e) => e.toMap()).toList(),
       };
 
   factory SaleOrder.fromMap(Map<String, dynamic> m) => SaleOrder(
@@ -186,6 +212,7 @@ class SaleOrder implements BaseModel {
         invoicedAt: toDtN(m['invoicedAt']),
         deliveredAt: toDtN(m['deliveredAt']),
         editLog: toMapList(m['editLog']).map(EditLog.fromMap).toList(),
+        history: toMapList(m['history']).map(OrderEvent.fromMap).toList(),
       );
 }
 

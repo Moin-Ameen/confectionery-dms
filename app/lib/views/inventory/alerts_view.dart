@@ -7,6 +7,7 @@ import '../../controllers/user_controller.dart';
 import '../../models/product.dart';
 import '../shell/shell_page.dart';
 import '../widgets/common.dart';
+import '../widgets/product_image.dart';
 
 class AlertsView extends StatelessWidget {
   const AlertsView({super.key});
@@ -36,7 +37,7 @@ class AlertsView extends StatelessWidget {
                     final p = low[i];
                     return AppCard(
                       child: Row(children: [
-                        const Icon(Icons.inventory_2_outlined, color: AppColors.red),
+                        ProductThumb(imageId: p.imageId, name: p.name, size: 42),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -85,6 +86,8 @@ class AlertsView extends StatelessWidget {
                                 style: const TextStyle(fontSize: 12, color: AppColors.muted)),
                           ]),
                         ),
+                        ProductThumb(imageId: a.product.imageId, name: a.product.name, size: 36),
+                        const SizedBox(width: 8),
                         Text(a.product.packLabel(a.batch.qty), style: const TextStyle(fontWeight: FontWeight.w700)),
                       ]),
                     ).entrance(i);

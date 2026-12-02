@@ -12,6 +12,7 @@ import '../../models/user.dart';
 import '../../services/pdf_service.dart';
 import '../shell/shell_page.dart';
 import '../widgets/common.dart';
+import '../widgets/product_image.dart';
 
 void showBatches(BuildContext context, InventoryController inv, Product p, String location) {
   final batches = inv.batches(p.id, location);
@@ -113,6 +114,8 @@ class _StockViewState extends State<StockView> {
     return AppCard(
       onTap: () => showBatches(context, inv, p, StockLoc.warehouse),
       child: Row(children: [
+        ProductThumb(imageId: p.imageId, name: p.name, size: 42),
+        const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -145,8 +148,8 @@ class _VanStockViewState extends State<VanStockView> {
     final users = context.watch<UserController>();
     final auth = context.watch<AuthController>();
     final me = auth.user!;
-    final isSalesman = me.role == UserRole.salesman;
-    final salesmen = users.salesmen;
+    final isSalesman = me.role.isField;
+    final salesmen = users.deliverers;
     if (isSalesman) _salesmanId = me.id;
     if (_salesmanId.isEmpty && salesmen.isNotEmpty) _salesmanId = salesmen.first.id;
     final stock = _salesmanId.isEmpty ? <String, int>{} : inv.vanStock(_salesmanId);
@@ -192,6 +195,8 @@ class _VanStockViewState extends State<VanStockView> {
                 if (p != null) showBatches(context, inv, p, StockLoc.van(_salesmanId));
               },
               child: Row(children: [
+                ProductThumb(imageId: inv.product(e.key)?.imageId ?? '', name: inv.productName(e.key), size: 40),
+                const SizedBox(width: 10),
                 Expanded(child: Text(inv.productName(e.key), style: const TextStyle(fontWeight: FontWeight.w600))),
                 Text(inv.product(e.key)?.packLabel(e.value) ?? '${e.value}',
                     style: TextStyle(fontWeight: FontWeight.w700, color: e.value < 0 ? AppColors.red : null)),
@@ -254,7 +259,8 @@ class _AdjustViewState extends State<AdjustView> {
           onTap: () async {
             final r = await pickFromList<Product>(context,
                 title: 'Select product', items: inv.activeProducts, label: (x) => x.name,
-                subtitle: (x) => x.packLabel(inv.warehouseQty(x.id)));
+                subtitle: (x) => x.packLabel(inv.warehouseQty(x.id)),
+                leading: (x) => ProductThumb(imageId: x.imageId, name: x.name, size: 40));
             if (r != null) setState(() => _p = r);
           },
           child: Row(children: [
@@ -270,7 +276,7 @@ class _AdjustViewState extends State<AdjustView> {
           decoration: const InputDecoration(labelText: 'Location'),
           items: [
             const DropdownMenuItem(value: StockLoc.warehouse, child: Text('Main warehouse')),
-            for (final s in users.salesmen) DropdownMenuItem(value: StockLoc.van(s.id), child: Text('Van – ${s.name}')),
+            for (final s in users.deliverers) DropdownMenuItem(value: StockLoc.van(s.id), child: Text('Van – ${s.name}')),
           ],
           onChanged: (v) => setState(() => _loc = v ?? StockLoc.warehouse),
         ),

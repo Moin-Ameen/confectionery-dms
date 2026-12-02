@@ -5,6 +5,7 @@ import '../models/product.dart';
 import '../models/tracking.dart';
 import '../models/user.dart';
 import '../services/local_db.dart';
+import '../services/number_service.dart';
 import 'accounts_controller.dart';
 import 'base_controller.dart';
 import 'inventory_controller.dart';
@@ -133,6 +134,8 @@ class OrderController extends BaseController {
     } else if (cc.exceeds) {
       o.creditHold = true;
     }
+    o.addEvent('booked', Session.userId, o.creditHold ? 'Credit limit crossed – override requested' : '');
+    if (direct) o.addEvent('approved', Session.userId, o.creditOverridden ? 'Direct approval (credit limit override)' : 'Direct approval');
     final loc = await tracking.checkIn(PingKind.orderCheckIn, o.id, 'Order #${o.no} – ${shop.name}');
     if (loc != null) {
       o.lat = loc.$1;
@@ -160,6 +163,7 @@ class OrderController extends BaseController {
     o.notes = notes;
     final cc = shops.creditCheck(o.shopId, o.net);
     o.creditHold = cc.exceeds;
+    o.addEvent('edited', Session.userId, 'Order changed before approval');
     await db.put(Col.orders, o.toMap());
     await log('edited', 'Order', refId: o.id, details: '#${o.no} ${_money(o.net)}');
     changed();
@@ -175,6 +179,7 @@ class OrderController extends BaseController {
     o.approvedBy = Session.userId;
     if (cc.exceeds) o.creditOverridden = true;
     o.creditHold = false;
+    o.addEvent('approved', Session.userId, o.creditOverridden ? 'Credit limit override' : '');
     await db.put(Col.orders, o.toMap());
     await log('approved', 'Order', refId: o.id,
         details: '#${o.no} ${shops.shopName(o.shopId)}${o.creditOverridden ? ' (credit limit override)' : ''}');
@@ -197,6 +202,7 @@ class OrderController extends BaseController {
   Future<void> reject(SaleOrder o, String reason) async {
     o.status = OrderStatus.rejected;
     o.notes = reason.isEmpty ? o.notes : '${o.notes}\nRejected: $reason'.trim();
+    o.addEvent('rejected', Session.userId, reason);
     await db.put(Col.orders, o.toMap());
     await log('rejected', 'Order', refId: o.id, details: '#${o.no} $reason');
     changed();
@@ -211,38 +217,75 @@ class OrderController extends BaseController {
     return c;
   }
 
+  /// Separate invoice series (INV-1001 …), unique across phones via server number blocks.
+  int nextInvoiceNo() {
+    final n = NumberService.instance.take('invoices');
+    if (n != null) return n;
+    var max = 1000;
+    for (final m in db.all(Col.orders)) {
+      final v = toI(m['invoiceNo']);
+      if (v > max) max = v;
+    }
+    return max + 1;
+  }
+
   Future<void> _postInvoice(SaleOrder o) async {
-    o.invoiceNo = o.no; // bill no. = order no.
+    o.invoiceNo = nextInvoiceNo();
     o.invoicedAt = DateTime.now();
     await accounts.postSale(
       refId: o.id,
       shopId: o.shopId,
       net: o.net,
       cost: _cost(o.items),
-      narration: 'Invoice #${o.invoiceNo} – ${shops.shopName(o.shopId)}',
+      narration: 'Invoice ${o.invoiceLabel} – ${shops.shopName(o.shopId)}',
     );
   }
 
   /// Approved order → invoice (posted to shop khata). Stock leaves the warehouse at dispatch.
-  Future<String?> invoice(SaleOrder o, {double extraDiscount = 0, bool notify = true}) async {
+  /// [deliverer] = salesman / booker / admin who will deliver (set now, so dispatch doesn't ask again).
+  Future<String?> invoice(SaleOrder o, {String deliverer = '', double extraDiscount = 0, bool notify = true}) async {
     if (o.status != OrderStatus.approved) return 'Only approved orders can be invoiced';
     if (o.items.isEmpty) return 'Order has no items';
     o.extraDiscount = extraDiscount;
+    if (deliverer.isNotEmpty) o.salesmanId = deliverer;
     await _postInvoice(o);
     o.status = OrderStatus.invoiced;
+    o.addEvent('invoiced', Session.userId, o.invoiceLabel);
     await db.put(Col.orders, o.toMap());
-    await log('invoiced', 'Order', refId: o.id, details: '#${o.invoiceNo} ${shops.shopName(o.shopId)} ${_money(o.net)}');
+    await log('invoiced', 'Order', refId: o.id, details: '${o.invoiceLabel} ${shops.shopName(o.shopId)} ${_money(o.net)}');
     if (notify) changed();
     return null;
   }
 
-  Future<int> invoiceAll(List<SaleOrder> list) async {
+  /// [delivererFor] picks the deliverer for each order (e.g. the salesman of its route).
+  Future<int> invoiceAll(List<SaleOrder> list, String Function(SaleOrder) delivererFor) async {
     var n = 0;
     for (final o in list) {
-      if (await invoice(o, notify: false) == null) n++;
+      if (await invoice(o, deliverer: delivererFor(o), notify: false) == null) n++;
     }
     changed();
     return n;
+  }
+
+  /// One tap: invoice the orders and put them on the deliverer's van (load sheet made automatically).
+  Future<String?> invoiceAndDispatch(List<SaleOrder> list, String deliverer) async {
+    if (deliverer.isEmpty) return 'Select who will deliver';
+    final invoiced = <SaleOrder>[];
+    for (final o in list) {
+      final err = await invoice(o, deliverer: deliverer, notify: false);
+      if (err == null) invoiced.add(o);
+    }
+    if (invoiced.isEmpty) {
+      changed();
+      return 'Nothing to invoice';
+    }
+    final routes = invoiced.map((o) => o.routeId).toSet();
+    final err = await createLoadSheet(deliverer, invoiced, routeId: routes.length == 1 ? routes.first : '');
+    if (err != null) {
+      changed();
+      return 'Invoices made, but dispatch failed: $err';
+    }
+    return null;
   }
 
   // ---------------- Load sheet & dispatch ----------------
@@ -296,6 +339,7 @@ class OrderController extends BaseController {
       o.status = OrderStatus.dispatched;
       o.salesmanId = salesmanId;
       o.loadSheetId = ls.id;
+      o.addEvent('dispatched', Session.userId, 'Load sheet #${ls.no}');
       await db.put(Col.orders, o.toMap());
     }
     await log('dispatched', 'Load Sheet', refId: ls.id, details: '#${ls.no} – ${list.length} invoices');
@@ -341,9 +385,10 @@ class OrderController extends BaseController {
     await _consumeFromVan(o);
     o.status = OrderStatus.delivered;
     o.deliveredAt = DateTime.now();
+    o.addEvent('delivered', Session.userId);
     await db.put(Col.orders, o.toMap());
-    await tracking.checkIn(PingKind.visit, o.id, 'Delivered #${o.invoiceNo}');
-    await log('delivered', 'Order', refId: o.id, details: '#${o.invoiceNo} ${shops.shopName(o.shopId)} ${_money(o.net)}');
+    await tracking.checkIn(PingKind.visit, o.id, 'Delivered ${o.invoiceLabel}');
+    await log('delivered', 'Order', refId: o.id, details: '${o.invoiceLabel} ${shops.shopName(o.shopId)} ${_money(o.net)}');
     changed();
     return null;
   }
@@ -392,9 +437,11 @@ class OrderController extends BaseController {
       shopId: o.shopId,
       netDiff: netDiff,
       costDiff: costDiff,
-      narration: 'Invoice #${o.invoiceNo} edited at delivery – ${shops.shopName(o.shopId)}',
+      narration: 'Invoice ${o.invoiceLabel} edited at delivery – ${shops.shopName(o.shopId)}',
     );
     o.editLog.add(EditLog(userId: Session.userId, text: '${changes.join(', ')} – $reason'));
+    o.addEvent(o.items.isEmpty ? 'cancelled' : 'returned', Session.userId,
+        '${changes.join(', ')} – $reason · ${_money(oldNet)} → ${_money(o.net)}');
 
     if (o.items.isEmpty) {
       o.status = OrderStatus.cancelled; // shop refused everything; stock stays on van
@@ -404,9 +451,9 @@ class OrderController extends BaseController {
     }
     o.deliveredAt = DateTime.now();
     await db.put(Col.orders, o.toMap());
-    await tracking.checkIn(PingKind.visit, o.id, 'Delivered #${o.invoiceNo} (with return)');
+    await tracking.checkIn(PingKind.visit, o.id, 'Delivered ${o.invoiceLabel} (with return)');
     await log('edited', 'Invoice (return at delivery)', refId: o.id,
-        details: '#${o.invoiceNo}: ${changes.join(', ')} – $reason · ${_money(oldNet)} → ${_money(o.net)}');
+        details: '${o.invoiceLabel}: ${changes.join(', ')} – $reason · ${_money(oldNet)} → ${_money(o.net)}');
     changed();
     return null;
   }

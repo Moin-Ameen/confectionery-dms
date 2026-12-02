@@ -32,7 +32,7 @@ class DashboardView extends StatelessWidget {
     final seeMoney = auth.can(Scr.finReports) || u.role == UserRole.owner;
 
     final todayRoutes = shops.routes.where((r) => r.isToday()).toList();
-    final myRouteShops = u.routeId.isEmpty ? 0 : shops.shopsOnRoute(u.routeId).length;
+    final myRouteShops = u.routeId.isEmpty ? shops.activeShops.length : shops.shopsOnRoute(u.routeId).length;
 
     final hour = DateTime.now().hour;
     final greet = hour < 12 ? 'Good morning' : (hour < 17 ? 'Good afternoon' : 'Good evening');
@@ -71,9 +71,22 @@ class DashboardView extends StatelessWidget {
                 ),
                 const SizedBox(height: 18),
                 Row(children: [
-                  Expanded(child: _HeroStat(label: 'Today\'s sale', value: money(d.todaySale), icon: Icons.trending_up_rounded)),
+                  Expanded(
+                    child: _HeroStat(
+                      label: u.role == UserRole.booker ? 'My booking today' : (u.role == UserRole.salesman ? 'My sale today' : 'Today\'s sale'),
+                      value: money(d.todaySale),
+                      icon: Icons.trending_up_rounded,
+                    ),
+                  ),
                   const SizedBox(width: 12),
-                  Expanded(child: _HeroStat(label: 'Today\'s recovery', value: money(d.todayRecovery), icon: Icons.payments_rounded)),
+                  Expanded(
+                    child: u.role == UserRole.booker
+                        ? _HeroStat(label: 'My orders today', value: '${d.todayOrders}', icon: Icons.receipt_long_rounded)
+                        : _HeroStat(
+                            label: u.role == UserRole.salesman ? 'My recovery today' : 'Today\'s recovery',
+                            value: money(d.todayRecovery),
+                            icon: Icons.payments_rounded),
+                  ),
                 ]).animate().fadeIn(duration: 400.ms).slideY(begin: 0.15),
               ]),
             ),
@@ -133,7 +146,7 @@ class DashboardView extends StatelessWidget {
                 _RouteCredit(user: u),
               ],
               _PendingTiles(d: d),
-              const SectionTitle('Sales – last 7 days'),
+              SectionTitle(u.role == UserRole.booker ? 'My booking – last 7 days' : 'Sales – last 7 days'),
               AppCard(child: _BarChart(data: d.last7DaysSales)).entrance(3),
               const SectionTitle('Quick actions'),
               _QuickActions(role: u.role),

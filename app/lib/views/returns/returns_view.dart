@@ -14,6 +14,7 @@ import '../../models/shop.dart';
 import '../../models/user.dart';
 import '../shell/shell_page.dart';
 import '../widgets/common.dart';
+import '../widgets/product_image.dart';
 
 Color conditionColor(String c) => c == 'fresh'
     ? AppColors.green
@@ -106,6 +107,7 @@ class ReturnsView extends StatelessWidget {
           for (final i in r.items)
             ListTile(
               contentPadding: EdgeInsets.zero,
+              leading: ProductThumb(imageId: inv.product(i.productId)?.imageId ?? '', name: inv.productName(i.productId), size: 40),
               title: Text(inv.productName(i.productId)),
               subtitle: Text('${inv.product(i.productId)?.packLabel(i.qty) ?? i.qty} @ ${num2(i.rate)}'),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -202,7 +204,8 @@ class _ReturnFormState extends State<ReturnForm> {
               label: const Text('Add item'),
               onPressed: () async {
                 final p = await pickFromList<Product>(context,
-                    title: 'Returned product', items: inv.activeProducts, label: (x) => x.name, subtitle: (x) => 'TP ${num2(x.tp)}');
+                    title: 'Returned product', items: inv.activeProducts, label: (x) => x.name, subtitle: (x) => 'TP ${num2(x.tp)}',
+                    leading: (x) => ProductThumb(imageId: x.imageId, name: x.name, size: 40));
                 if (p != null) setState(() => _items.add(ReturnItem(productId: p.id, qty: p.piecesPerBox, rate: p.tp)));
               },
             )),
@@ -212,6 +215,8 @@ class _ReturnFormState extends State<ReturnForm> {
             child: AppCard(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
+                  ProductThumb(imageId: inv.product(_items[i].productId)?.imageId ?? '', name: inv.productName(_items[i].productId), size: 38),
+                  const SizedBox(width: 10),
                   Expanded(child: Text(inv.productName(_items[i].productId), style: const TextStyle(fontWeight: FontWeight.w600))),
                   IconButton(
                     icon: const Icon(Icons.close_rounded, size: 20),

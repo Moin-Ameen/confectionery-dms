@@ -15,6 +15,14 @@ class UserController extends BaseController {
   List<AppUser> get bookers => byRole(UserRole.booker);
   List<AppUser> get fieldUsers => users.where((u) => u.role.isField && u.active).toList();
 
+  /// People who can deliver / carry van stock: salesmen, bookers and admins.
+  List<AppUser> get deliverers {
+    const order = [UserRole.salesman, UserRole.booker, UserRole.manager, UserRole.owner];
+    final l = users.where((u) => u.active && order.contains(u.role)).toList();
+    l.sort((a, b) => order.indexOf(a.role).compareTo(order.indexOf(b.role)));
+    return l;
+  }
+
   AppUser? byId(String id) {
     final m = db.get(Col.users, id);
     return m == null ? null : AppUser.fromMap(m);

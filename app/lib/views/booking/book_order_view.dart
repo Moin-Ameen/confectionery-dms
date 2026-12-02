@@ -36,6 +36,7 @@ class _BookOrderViewState extends State<BookOrderView> {
   _Unit _unit = _Unit.box;
   final _notes = TextEditingController();
   bool _saving = false;
+  bool _onlySelected = false;
 
   @override
   void initState() {
@@ -137,7 +138,9 @@ class _BookOrderViewState extends State<BookOrderView> {
     final items = _items(oc, inv);
     final total = items.fold(0.0, (s, i) => s + i.amount);
     final cc = shop == null ? null : shops.creditCheck(shop.id, total);
-    final products = inv.activeProducts.where((p) => _q.isEmpty || p.name.toLowerCase().contains(_q)).toList();
+    final products = inv.activeProducts
+        .where((p) => (_q.isEmpty || p.name.toLowerCase().contains(_q)) && (!_onlySelected || (_cart[p.id] ?? 0) > 0))
+        .toList();
 
     return ShellPage(
       title: widget.editOrder != null ? 'Edit Order #${widget.editOrder!.no}' : 'Book Order',
@@ -209,6 +212,10 @@ class _BookOrderViewState extends State<BookOrderView> {
                       ],
                     ]),
             ),
+            if (items.isNotEmpty) ...[
+              const Gap(),
+              _orderList(items, inv),
+            ],
             const Gap(),
             Row(children: [
               Expanded(child: SearchField(hint: 'Search product', onChanged: (v) => setState(() => _q = v.toLowerCase()))),
@@ -225,6 +232,16 @@ class _BookOrderViewState extends State<BookOrderView> {
                 onSelectionChanged: (s) => setState(() => _unit = s.first),
               ),
             ]),
+            if (items.isNotEmpty) ...[
+              const Gap(8),
+              Row(children: [
+                FilterChip(
+                  label: Text('Selected only (${items.length})'),
+                  selected: _onlySelected,
+                  onSelected: (v) => setState(() => _onlySelected = v),
+                ),
+              ]),
+            ],
             const Gap(),
             if (products.isEmpty) const EmptyState(text: 'No products'),
             for (var i = 0; i < products.length; i++)
@@ -285,6 +302,55 @@ class _BookOrderViewState extends State<BookOrderView> {
           FittedBox(child: Text(v, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700))),
         ]),
       );
+
+  /// Selected items like a cart: name, qty, rate, amount, remove.
+  Widget _orderList(List<OrderItem> items, InventoryController inv) {
+    final total = items.fold(0.0, (s, i) => s + i.amount);
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 6, 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          const Icon(Icons.shopping_cart_rounded, size: 18, color: AppColors.navy),
+          const SizedBox(width: 6),
+          Expanded(child: Text('Order List · ${items.length} items', style: const TextStyle(fontWeight: FontWeight.w700))),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Text(money(total), style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.green)),
+          ),
+        ]),
+        const Divider(height: 16),
+        for (final i in items)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(children: [
+              ProductThumb(imageId: inv.product(i.productId)?.imageId ?? '', name: inv.productName(i.productId), size: 34),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(inv.productName(i.productId), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                  Text(
+                    '${inv.product(i.productId)?.packLabel(i.qty) ?? '${i.qty} pcs'}'
+                    '${i.freeQty > 0 ? ' + ${i.freeQty} free' : ''} @ ${num2(i.rate)}'
+                    '${i.discountPct > 0 ? ' · ${num2(i.discountPct)}% off' : ''}',
+                    style: TextStyle(fontSize: 11, color: i.rateChanged ? AppColors.purple : AppColors.muted),
+                  ),
+                ]),
+              ),
+              Text(num0(i.amount), style: const TextStyle(fontWeight: FontWeight.w700)),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Remove',
+                icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.red),
+                onPressed: () => setState(() {
+                  _cart.remove(i.productId);
+                  _rates.remove(i.productId);
+                }),
+              ),
+            ]),
+          ),
+      ]),
+    ).entrance(0);
+  }
 
   Future<void> _editRate(Product p, OrderController oc) async {
     final min = oc.minRate(p);

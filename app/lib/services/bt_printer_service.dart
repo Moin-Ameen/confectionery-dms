@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 
+import 'invoice_settings_store.dart';
 import 'pdf_service.dart';
 import 'settings_service.dart';
 
@@ -52,7 +53,7 @@ class BtPrinterService {
   static const _gs = 0x1D;
 
   List<int> _receipt(PrintDoc d) {
-    final s = SettingsService.instance;
+    final s = loadInvoiceSettings();
     final b = <int>[];
     void cmd(List<int> c) => b.addAll(c);
     void text(String t) => b.addAll(latin1.encode(_ascii(t)));
@@ -69,11 +70,13 @@ class BtPrinterService {
     line(s.businessName);
     big(false);
     bold(false);
-    if (s.businessAddress.isNotEmpty) line(s.businessAddress);
-    if (s.businessPhone.isNotEmpty) line(s.businessPhone);
+    if (s.tagline.isNotEmpty) line(s.tagline);
+    if (s.address.isNotEmpty) line(s.address);
+    if (s.phone.isNotEmpty) line(s.phone);
+    if (s.ntn.isNotEmpty) line('NTN: ${s.ntn}');
     line(sep);
     bold(true);
-    line('${d.title} ${d.number}');
+    line('${d.isInvoice ? s.title : d.title} ${d.number}');
     bold(false);
     line(DateFormat('dd-MM-yyyy hh:mm a').format(d.date));
     center(false);
@@ -99,7 +102,19 @@ class BtPrinterService {
     line(sep);
     if (d.note.isNotEmpty) line(d.note);
     center(true);
-    line(s.invoiceFooter);
+    if (d.isInvoice && s.terms.isNotEmpty) line(s.terms);
+    if (d.isInvoice && s.showQr && d.qrData.isNotEmpty) {
+      // ESC/POS QR (model 2): size, error level, store data, print
+      final data = latin1.encode(_ascii(d.qrData));
+      final len = data.length + 3;
+      cmd([_gs, 0x28, 0x6B, 4, 0, 0x31, 0x41, 0x32, 0x00]);
+      cmd([_gs, 0x28, 0x6B, 3, 0, 0x31, 0x43, width > 40 ? 6 : 5]);
+      cmd([_gs, 0x28, 0x6B, 3, 0, 0x31, 0x45, 0x30]);
+      cmd([_gs, 0x28, 0x6B, len & 0xFF, (len >> 8) & 0xFF, 0x31, 0x50, 0x30, ...data]);
+      cmd([_gs, 0x28, 0x6B, 3, 0, 0x31, 0x51, 0x30]);
+      text('\n');
+    }
+    line(s.footer);
     line('Powered by CASHLIFYPOS');
     center(false);
     text('\n\n\n');

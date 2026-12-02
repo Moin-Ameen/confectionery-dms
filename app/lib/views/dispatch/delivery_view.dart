@@ -13,6 +13,7 @@ import '../../models/order.dart';
 import '../../models/user.dart';
 import '../shell/shell_page.dart';
 import '../widgets/common.dart';
+import '../widgets/product_image.dart';
 import 'order_docs.dart';
 import 'orders_view.dart';
 
@@ -32,9 +33,13 @@ class _DeliveryViewState extends State<DeliveryView> {
     final users = context.watch<UserController>();
     final auth = context.watch<AuthController>();
     final me = auth.user!;
-    final isSalesman = me.role == UserRole.salesman;
+    final isSalesman = me.role.isField; // salesman / booker see their own deliveries
     if (isSalesman) _salesman = me.id;
-    if (_salesman.isEmpty && users.salesmen.isNotEmpty) _salesman = users.salesmen.first.id;
+    if (_salesman.isEmpty) {
+      // admin: first person with something to deliver, else myself
+      final withWork = users.deliverers.where((u) => oc.deliveriesFor(u.id).isNotEmpty);
+      _salesman = withWork.isNotEmpty ? withWork.first.id : me.id;
+    }
     final pending = _salesman.isEmpty ? <SaleOrder>[] : oc.deliveriesFor(_salesman);
     final todayKey = dayKey(DateTime.now());
     final today = _salesman.isEmpty
@@ -52,9 +57,15 @@ class _DeliveryViewState extends State<DeliveryView> {
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
         if (!isSalesman)
           DropdownButtonFormField<String>(
-            value: _salesman.isEmpty ? null : _salesman,
-            decoration: const InputDecoration(labelText: 'Salesman'),
-            items: [for (final s in users.salesmen) DropdownMenuItem(value: s.id, child: Text(s.name))],
+            value: users.deliverers.any((u) => u.id == _salesman) ? _salesman : null,
+            decoration: const InputDecoration(labelText: 'Deliveries of'),
+            items: [
+              for (final s in users.deliverers)
+                DropdownMenuItem(
+                  value: s.id,
+                  child: Text('${s.name} · ${s.role.label} (${oc.deliveriesFor(s.id).length})'),
+                ),
+            ],
             onChanged: (v) => setState(() => _salesman = v ?? ''),
           ),
         const Gap(),
@@ -142,7 +153,7 @@ class _DeliveryEditViewState extends State<DeliveryEditView> {
               .scale(curve: Curves.easeOutBack),
           const Gap(),
           Text(
-            fresh.status == OrderStatus.cancelled ? 'Invoice #${fresh.invoiceNo} fully returned' : 'Invoice #${fresh.invoiceNo} delivered',
+            fresh.status == OrderStatus.cancelled ? 'Invoice ${fresh.invoiceLabel} fully returned' : 'Invoice ${fresh.invoiceLabel} delivered',
             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
           ),
           Text(money(fresh.net), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
@@ -189,7 +200,7 @@ class _DeliveryEditViewState extends State<DeliveryEditView> {
     final newNet = _newNet(o);
 
     return Scaffold(
-      appBar: AppBar(title: Text('Invoice #${o.invoiceNo == 0 ? o.no : o.invoiceNo}'), actions: [
+      appBar: AppBar(title: Text(o.invoiceNo == 0 ? 'Order #${o.no}' : 'Invoice ${o.invoiceLabel}'), actions: [
         PrintMenu(
           onShare: () => shareOrder(context, o),
           onPrint: () => printOrder(context, o),
@@ -218,6 +229,8 @@ class _DeliveryEditViewState extends State<DeliveryEditView> {
             child: AppCard(
               color: (_qty[i.productId] ?? i.qty) != i.qty ? AppColors.amber.withValues(alpha: 0.10) : null,
               child: Row(children: [
+                ProductThumb(imageId: inv.product(i.productId)?.imageId ?? '', name: inv.productName(i.productId), size: 42),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(inv.productName(i.productId),

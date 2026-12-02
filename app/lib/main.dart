@@ -6,6 +6,7 @@ import 'app.dart';
 import 'controllers/accounts_controller.dart';
 import 'controllers/auth_controller.dart';
 import 'controllers/inventory_controller.dart';
+import 'controllers/invoice_settings_controller.dart';
 import 'controllers/order_controller.dart';
 import 'controllers/recovery_controller.dart';
 import 'controllers/report_controller.dart';
@@ -43,6 +44,7 @@ Future<void> main() async {
   final reports = ReportController(orders, recovery, returns, inventory, accounts, shops, users);
   final sync = SyncController();
   final updates = UpdateController();
+  final invoiceDesign = InvoiceSettingsController();
 
   await accounts.ensureChart();
   // Offline-only install: create admin/1234 right away.
@@ -68,6 +70,7 @@ Future<void> main() async {
       ChangeNotifierProvider.value(value: reports),
       ChangeNotifierProvider.value(value: sync),
       ChangeNotifierProvider.value(value: updates),
+      ChangeNotifierProvider.value(value: invoiceDesign),
     ],
     child: const DistributionApp(),
   ));

@@ -71,7 +71,7 @@ class _CreditHistory extends StatelessWidget {
               backgroundColor: (b.ageDays > 30 ? AppColors.red : AppColors.amber).withValues(alpha: 0.15),
               child: Text('${b.ageDays}', style: TextStyle(fontSize: 11, color: b.ageDays > 30 ? AppColors.red : AppColors.amber)),
             ),
-            title: Text('Bill #${b.order.invoiceNo} · ${dateFmt(b.order.invoicedAt ?? b.order.date)}'),
+            title: Text('Bill ${b.order.invoiceLabel} · ${dateFmt(b.order.invoicedAt ?? b.order.date)}'),
             subtitle: Text('Bill ${num0(b.order.net)} · received ${num0(b.recovered)}'),
             trailing: Text(num0(b.pending), style: const TextStyle(fontWeight: FontWeight.w700)),
           ),

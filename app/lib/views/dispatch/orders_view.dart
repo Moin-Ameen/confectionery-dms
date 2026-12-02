@@ -13,7 +13,10 @@ import '../../models/user.dart';
 import '../booking/book_order_view.dart';
 import '../shell/shell_page.dart';
 import '../widgets/common.dart';
+import '../widgets/product_image.dart';
+import 'invoice_sheet.dart';
 import 'order_docs.dart';
+import 'order_timeline.dart';
 
 class OrdersView extends StatelessWidget {
   const OrdersView({super.key});
@@ -66,12 +69,7 @@ class OrdersView extends StatelessWidget {
         return FilledButton.icon(
           icon: const Icon(Icons.receipt_long_rounded),
           label: Text('Make invoices for all (${list.length})'),
-          onPressed: () async {
-            final ok = await confirmDialog(context, 'Make invoices', 'Create invoices for ${list.length} approved orders? They will post to shop khata.');
-            if (!ok) return;
-            final n = await oc.invoiceAll(list);
-            if (context.mounted) showSnack(context, '$n invoices created – ready for dispatch');
-          },
+          onPressed: () => showMakeInvoiceSheet(context, list),
         );
       }
       return null;
@@ -205,7 +203,7 @@ class OrderDetailView extends StatelessWidget {
             if (o.salesmanId.isNotEmpty)
               Text('Salesman: ${users.nameOf(o.salesmanId)}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
             if (o.invoicedAt != null)
-              Text('Invoice #${o.invoiceNo} · ${dateTimeFmt(o.invoicedAt!)}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+              Text('Invoice ${o.invoiceLabel} · ${dateTimeFmt(o.invoicedAt!)}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
             if (o.lat != null)
               Text('GPS: ${o.lat!.toStringAsFixed(5)}, ${o.lng!.toStringAsFixed(5)}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
             const Gap(12),
@@ -229,12 +227,16 @@ class OrderDetailView extends StatelessWidget {
             ]),
           ).entrance(1),
         ],
+        SectionTitle(o.invoiceNo > 0 ? 'Invoice tracking · ${o.invoiceLabel}' : 'Order tracking'),
+        OrderTimeline(order: o),
         const SectionTitle('Items'),
         for (final i in o.items)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: AppCard(
               child: Row(children: [
+                ProductThumb(imageId: inv.product(i.productId)?.imageId ?? '', name: inv.productName(i.productId), size: 42),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(inv.productName(i.productId), style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -292,10 +294,7 @@ class OrderDetailView extends StatelessWidget {
           FilledButton.icon(
             icon: const Icon(Icons.receipt_long_rounded),
             label: const Text('Make invoice'),
-            onPressed: () async {
-              final err = await oc.invoice(o);
-              if (context.mounted) handleResult(context, err, success: 'Invoice #${o.no} created – ready for dispatch');
-            },
+            onPressed: () => showMakeInvoiceSheet(context, [o]),
           ),
         if (o.status == OrderStatus.invoiced)
           const AppCard(

@@ -5,18 +5,25 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
-import 'settings_service.dart';
+import '../models/invoice_settings.dart';
+import 'image_service.dart';
+import 'invoice_settings_store.dart';
 
 /// Plain document data used by both PDF and Bluetooth receipt printing.
 class PrintDoc {
-  final String title; // e.g. INVOICE
-  final String number; // e.g. #233
+  final String title; // e.g. INVOICE (invoices use the designer's title)
+  final String number; // e.g. INV-1001
   final DateTime date;
   final List<String> partyLines; // shop name, khata, phone ...
   final List<String> headers;
   final List<List<String>> rows;
   final List<MapEntry<String, String>> totals;
   final String note;
+
+  /// Invoice-only extras (designer controls paper size, QR, photos …)
+  final bool isInvoice;
+  final String qrData;
+  final List<String> rowImageIds; // product photo per row ('' = none)
 
   PrintDoc({
     required this.title,
@@ -27,6 +34,9 @@ class PrintDoc {
     required this.rows,
     this.totals = const [],
     this.note = '',
+    this.isInvoice = false,
+    this.qrData = '',
+    this.rowImageIds = const [],
   }) : date = date ?? DateTime.now();
 }
 
@@ -34,107 +44,325 @@ class PdfService {
   PdfService._();
   static final PdfService instance = PdfService._();
 
-  static const _navy = PdfColor.fromInt(0xFF0F3460);
-  static const _light = PdfColor.fromInt(0xFFEFF4FF);
+  Future<pw.MemoryImage?> _img(String id) async {
+    if (id.isEmpty) return null;
+    try {
+      final f = await ImageService.instance.file(id);
+      if (f == null) return null;
+      return pw.MemoryImage(await f.readAsBytes());
+    } catch (_) {
+      return null;
+    }
+  }
 
-  Future<Uint8List> build(PrintDoc d, {bool landscape = false}) async {
-    final s = SettingsService.instance;
+  PdfPageFormat _format(InvoiceSettings s, PrintDoc d, bool landscape) {
+    if (!d.isInvoice) return landscape ? PdfPageFormat.a4.landscape : PdfPageFormat.a4;
+    switch (s.paper) {
+      case 'a5':
+        return PdfPageFormat.a5;
+      case '80mm':
+        return PdfPageFormat.roll80;
+      case '58mm':
+        return PdfPageFormat.roll57;
+      default:
+        return PdfPageFormat.a4;
+    }
+  }
+
+  /// Builds any document with the client's design. [settings] lets the designer preview unsaved changes.
+  Future<Uint8List> build(PrintDoc d, {bool landscape = false, InvoiceSettings? settings}) async {
+    final s = settings ?? loadInvoiceSettings();
+    final logo = s.showLogo ? await _img(s.logoId) : null;
+    final photos = <pw.MemoryImage?>[];
+    final withPhotos = d.isInvoice && s.showPhotos && d.rowImageIds.isNotEmpty;
+    if (withPhotos) {
+      for (final id in d.rowImageIds) {
+        photos.add(await _img(id));
+      }
+    }
+    final format = _format(s, d, landscape);
     final doc = pw.Document();
-    final df = DateFormat('dd-MM-yyyy hh:mm a');
-
-    doc.addPage(
-      pw.MultiPage(
-        pageFormat: landscape ? PdfPageFormat.a4.landscape : PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(28),
-        header: (ctx) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                  pw.Text(s.businessName,
-                      style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold, color: _navy)),
-                  if (s.businessAddress.isNotEmpty) pw.Text(s.businessAddress, style: const pw.TextStyle(fontSize: 9)),
-                  if (s.businessPhone.isNotEmpty) pw.Text(s.businessPhone, style: const pw.TextStyle(fontSize: 9)),
-                ]),
-                pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
-                  pw.Text(d.title,
-                      style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: _navy)),
-                  if (d.number.isNotEmpty) pw.Text(d.number, style: const pw.TextStyle(fontSize: 10)),
-                  pw.Text(df.format(d.date), style: const pw.TextStyle(fontSize: 9)),
-                ]),
-              ],
-            ),
-            pw.SizedBox(height: 8),
-            pw.Divider(color: _navy, thickness: 1.2),
-            pw.SizedBox(height: 6),
-          ],
-        ),
-        footer: (ctx) => pw.Row(
-          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-          children: [
-            pw.Text(s.invoiceFooter, style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
-            pw.Text('Page ${ctx.pageNumber}/${ctx.pagesCount}',
-                style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
-          ],
-        ),
-        build: (ctx) => [
-          if (d.partyLines.isNotEmpty)
-            pw.Container(
-              padding: const pw.EdgeInsets.all(8),
-              margin: const pw.EdgeInsets.only(bottom: 10),
-              decoration: pw.BoxDecoration(color: _light, borderRadius: pw.BorderRadius.circular(4)),
-              child: pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  for (var i = 0; i < d.partyLines.length; i++)
-                    pw.Text(d.partyLines[i],
-                        style: pw.TextStyle(
-                            fontSize: i == 0 ? 11 : 9, fontWeight: i == 0 ? pw.FontWeight.bold : null)),
-                ],
-              ),
-            ),
-          pw.TableHelper.fromTextArray(
-            headers: d.headers,
-            data: d.rows,
-            headerStyle: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 9),
-            headerDecoration: const pw.BoxDecoration(color: _navy),
-            cellStyle: const pw.TextStyle(fontSize: 9),
-            cellAlignment: pw.Alignment.centerLeft,
-            oddRowDecoration: const pw.BoxDecoration(color: _light),
-            cellPadding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4),
-          ),
-          if (d.totals.isNotEmpty) pw.SizedBox(height: 10),
-          if (d.totals.isNotEmpty)
-            pw.Align(
-              alignment: pw.Alignment.centerRight,
-              child: pw.Container(
-                width: 230,
-                child: pw.Column(children: [
-                  for (final t in d.totals)
-                    pw.Padding(
-                      padding: const pw.EdgeInsets.symmetric(vertical: 2),
-                      child: pw.Row(
-                        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                        children: [
-                          pw.Text(t.key, style: const pw.TextStyle(fontSize: 10)),
-                          pw.Text(t.value, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
-                        ],
-                      ),
-                    ),
-                ]),
-              ),
-            ),
-          if (d.note.isNotEmpty) pw.SizedBox(height: 12),
-          if (d.note.isNotEmpty) pw.Text(d.note, style: const pw.TextStyle(fontSize: 9)),
-        ],
-      ),
-    );
+    if (format.height == double.infinity) {
+      doc.addPage(pw.Page(
+        pageFormat: format.copyWith(marginLeft: 6, marginRight: 6, marginTop: 8, marginBottom: 8),
+        build: (_) => _roll(d, s, logo),
+      ));
+    } else {
+      final small = format == PdfPageFormat.a5;
+      doc.addPage(pw.MultiPage(
+        pageFormat: format,
+        margin: pw.EdgeInsets.all(small ? 18 : 28),
+        header: (ctx) => ctx.pageNumber == 1 ? _header(d, s, logo) : pw.SizedBox(),
+        footer: (ctx) => _footer(s, ctx),
+        build: (ctx) => _body(d, s, photos, withPhotos),
+      ));
+    }
     return doc.save();
   }
 
+  // ---------------- A4 / A5 ----------------
+  double _f(InvoiceSettings s, double size) => size * s.fontScale;
+
+  pw.Widget _qr(String data, double size) =>
+      pw.BarcodeWidget(barcode: pw.Barcode.qrCode(), data: data, width: size, height: size, drawText: false);
+
+  pw.Widget _header(PrintDoc d, InvoiceSettings s, pw.MemoryImage? logo) {
+    final color = PdfColor.fromInt(s.color);
+    final modern = s.template == 'modern';
+    final minimal = s.template == 'minimal';
+    final txt = modern ? PdfColors.white : (minimal ? PdfColors.black : color);
+    final sub = modern ? PdfColors.white : PdfColors.grey800;
+    final title = d.isInvoice ? s.title : d.title;
+    final center = s.headerAlign == 'center';
+    final df = DateFormat('dd-MM-yyyy hh:mm a');
+    final qr = d.isInvoice && s.showQr && d.qrData.isNotEmpty;
+
+    final business = pw.Column(
+      crossAxisAlignment: center ? pw.CrossAxisAlignment.center : pw.CrossAxisAlignment.start,
+      children: [
+        pw.Text(s.businessName, style: pw.TextStyle(fontSize: _f(s, 20), fontWeight: pw.FontWeight.bold, color: txt)),
+        if (s.tagline.isNotEmpty) pw.Text(s.tagline.toUpperCase(), style: pw.TextStyle(fontSize: _f(s, 9), color: sub, letterSpacing: 1)),
+        if (s.address.isNotEmpty) pw.Text(s.address, style: pw.TextStyle(fontSize: _f(s, 8.5), color: sub)),
+        if (s.phone.isNotEmpty || s.email.isNotEmpty)
+          pw.Text([s.phone, s.email].where((e) => e.isNotEmpty).join('  ·  '), style: pw.TextStyle(fontSize: _f(s, 8.5), color: sub)),
+        if (s.ntn.isNotEmpty) pw.Text('NTN: ${s.ntn}', style: pw.TextStyle(fontSize: _f(s, 8.5), color: sub)),
+      ],
+    );
+    final logoW = logo == null ? null : pw.Container(width: 54, height: 54, child: pw.Image(logo, fit: pw.BoxFit.contain));
+    final titleBlock = pw.Column(
+      crossAxisAlignment: center ? pw.CrossAxisAlignment.center : pw.CrossAxisAlignment.end,
+      children: [
+        pw.Text(title, style: pw.TextStyle(fontSize: _f(s, 18), fontWeight: pw.FontWeight.bold, color: txt)),
+        if (d.number.isNotEmpty) pw.Text(d.number, style: pw.TextStyle(fontSize: _f(s, 11), color: sub, fontWeight: pw.FontWeight.bold)),
+        pw.Text(df.format(d.date), style: pw.TextStyle(fontSize: _f(s, 8.5), color: sub)),
+      ],
+    );
+
+    pw.Widget content;
+    if (center) {
+      content = pw.Column(children: [
+        if (logoW != null) logoW,
+        if (logoW != null) pw.SizedBox(height: 4),
+        business,
+        pw.SizedBox(height: 6),
+        pw.Row(mainAxisAlignment: pw.MainAxisAlignment.center, crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
+          titleBlock,
+          if (qr) pw.SizedBox(width: 14),
+          if (qr) _qr(d.qrData, 52),
+        ]),
+      ]);
+    } else {
+      content = pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+        if (logoW != null) logoW,
+        if (logoW != null) pw.SizedBox(width: 10),
+        pw.Expanded(child: business),
+        titleBlock,
+        if (qr) pw.SizedBox(width: 10),
+        if (qr) _qr(d.qrData, 56),
+      ]);
+    }
+
+    return pw.Column(children: [
+      if (modern)
+        pw.Container(
+          padding: const pw.EdgeInsets.all(12),
+          decoration: pw.BoxDecoration(color: color, borderRadius: pw.BorderRadius.circular(6)),
+          child: content,
+        )
+      else
+        content,
+      pw.SizedBox(height: 8),
+      if (!modern) pw.Divider(color: minimal ? PdfColors.black : color, thickness: minimal ? 0.6 : 1.4),
+      pw.SizedBox(height: 6),
+    ]);
+  }
+
+  List<pw.Widget> _body(PrintDoc d, InvoiceSettings s, List<pw.MemoryImage?> photos, bool withPhotos) {
+    final color = PdfColor.fromInt(s.color);
+    final minimal = s.template == 'minimal';
+    final light = minimal ? PdfColors.white : PdfColor(color.red, color.green, color.blue, 0.08);
+    final headBg = minimal ? PdfColors.white : (s.template == 'modern' ? PdfColors.grey800 : color);
+    final headTxt = minimal ? PdfColors.black : PdfColors.white;
+
+    final headers = [if (withPhotos) '', ...d.headers];
+    final cellStyle = pw.TextStyle(fontSize: _f(s, 8.5));
+    final table = pw.Table(
+      border: minimal
+          ? const pw.TableBorder(
+              horizontalInside: pw.BorderSide(color: PdfColors.grey400, width: 0.4),
+              bottom: pw.BorderSide(color: PdfColors.black, width: 0.6),
+              top: pw.BorderSide(color: PdfColors.black, width: 0.6))
+          : null,
+      columnWidths: {
+        if (withPhotos) 0: const pw.FixedColumnWidth(30),
+        (withPhotos ? 1 : 0): const pw.FlexColumnWidth(3),
+      },
+      children: [
+        pw.TableRow(
+          decoration: pw.BoxDecoration(color: headBg),
+          children: [
+            for (final h in headers)
+              pw.Padding(
+                padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 5),
+                child: pw.Text(h, style: pw.TextStyle(fontSize: _f(s, 8.5), fontWeight: pw.FontWeight.bold, color: headTxt)),
+              ),
+          ],
+        ),
+        for (var r = 0; r < d.rows.length; r++)
+          pw.TableRow(
+            decoration: pw.BoxDecoration(color: r.isOdd ? light : PdfColors.white),
+            verticalAlignment: pw.TableCellVerticalAlignment.middle,
+            children: [
+              if (withPhotos)
+                pw.Padding(
+                  padding: const pw.EdgeInsets.all(2),
+                  child: (r < photos.length && photos[r] != null)
+                      ? pw.Image(photos[r]!, width: 26, height: 26, fit: pw.BoxFit.cover)
+                      : pw.SizedBox(width: 26, height: 26),
+                ),
+              for (var c = 0; c < d.rows[r].length; c++)
+                pw.Padding(
+                  padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+                  child: pw.Text(d.rows[r][c],
+                      style: cellStyle, textAlign: c == 0 ? pw.TextAlign.left : pw.TextAlign.right),
+                ),
+            ],
+          ),
+      ],
+    );
+
+    return [
+      if (d.partyLines.isNotEmpty)
+        pw.Container(
+          width: double.infinity,
+          padding: const pw.EdgeInsets.all(8),
+          margin: const pw.EdgeInsets.only(bottom: 10),
+          decoration: pw.BoxDecoration(
+            color: minimal ? null : light,
+            border: minimal ? pw.Border.all(color: PdfColors.grey500, width: 0.5) : null,
+            borderRadius: pw.BorderRadius.circular(4),
+          ),
+          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            for (var i = 0; i < d.partyLines.length; i++)
+              pw.Text(d.partyLines[i],
+                  style: pw.TextStyle(fontSize: _f(s, i == 0 ? 11 : 8.5), fontWeight: i == 0 ? pw.FontWeight.bold : null)),
+          ]),
+        ),
+      table,
+      if (d.totals.isNotEmpty) pw.SizedBox(height: 10),
+      if (d.totals.isNotEmpty)
+        pw.Align(
+          alignment: pw.Alignment.centerRight,
+          child: pw.Container(
+            width: 240,
+            padding: const pw.EdgeInsets.all(8),
+            decoration: pw.BoxDecoration(
+              color: s.template == 'modern' ? light : null,
+              border: minimal ? null : pw.Border.all(color: PdfColor(color.red, color.green, color.blue, 0.35), width: 0.6),
+              borderRadius: pw.BorderRadius.circular(4),
+            ),
+            child: pw.Column(children: [
+              for (var i = 0; i < d.totals.length; i++)
+                pw.Padding(
+                  padding: const pw.EdgeInsets.symmetric(vertical: 2),
+                  child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+                    pw.Text(d.totals[i].key, style: pw.TextStyle(fontSize: _f(s, 9.5))),
+                    pw.Text(d.totals[i].value,
+                        style: pw.TextStyle(
+                          fontSize: _f(s, d.totals[i].key.toLowerCase().contains('net') ? 11 : 9.5),
+                          fontWeight: pw.FontWeight.bold,
+                          color: d.totals[i].key.toLowerCase().contains('net') && !minimal ? color : null,
+                        )),
+                  ]),
+                ),
+            ]),
+          ),
+        ),
+      if (d.note.isNotEmpty) pw.SizedBox(height: 10),
+      if (d.note.isNotEmpty) pw.Text('Note: ${d.note}', style: pw.TextStyle(fontSize: _f(s, 8.5))),
+      if (d.isInvoice && s.terms.isNotEmpty) ...[
+        pw.SizedBox(height: 12),
+        pw.Text('Terms & conditions', style: pw.TextStyle(fontSize: _f(s, 9), fontWeight: pw.FontWeight.bold)),
+        pw.Text(s.terms, style: pw.TextStyle(fontSize: _f(s, 8), color: PdfColors.grey800)),
+      ],
+      if (d.isInvoice && s.showSignatures) ...[
+        pw.SizedBox(height: 40),
+        pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+          _sign('Received by (shop)', s),
+          _sign('Authorized signature', s),
+        ]),
+      ],
+    ];
+  }
+
+  pw.Widget _sign(String label, InvoiceSettings s) => pw.Column(children: [
+        pw.Container(width: 150, height: 0.8, color: PdfColors.grey700),
+        pw.SizedBox(height: 3),
+        pw.Text(label, style: pw.TextStyle(fontSize: _f(s, 8), color: PdfColors.grey700)),
+      ]);
+
+  pw.Widget _footer(InvoiceSettings s, pw.Context ctx) {
+    final color = PdfColor.fromInt(s.color);
+    return pw.Column(children: [
+      if (s.template == 'modern') pw.Container(height: 3, color: color, margin: const pw.EdgeInsets.only(bottom: 4)),
+      pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+        pw.Text(s.footer, style: pw.TextStyle(fontSize: _f(s, 8), color: PdfColors.grey700)),
+        pw.Text('Page ${ctx.pageNumber}/${ctx.pagesCount}', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+      ]),
+    ]);
+  }
+
+  // ---------------- 80 / 58 mm thermal roll ----------------
+  pw.Widget _roll(PrintDoc d, InvoiceSettings s, pw.MemoryImage? logo) {
+    final small = s.paper == '58mm';
+    double f(double v) => (small ? v * 0.85 : v) * s.fontScale;
+    final df = DateFormat('dd-MM-yyyy hh:mm a');
+    pw.Widget line() => pw.Padding(
+          padding: const pw.EdgeInsets.symmetric(vertical: 3),
+          child: pw.Divider(height: 1, thickness: 0.5),
+        );
+    final title = d.isInvoice ? s.title : d.title;
+    return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+      if (logo != null) pw.Center(child: pw.Image(logo, width: small ? 36 : 46, height: small ? 36 : 46)),
+      pw.Center(child: pw.Text(s.businessName, style: pw.TextStyle(fontSize: f(13), fontWeight: pw.FontWeight.bold))),
+      if (s.tagline.isNotEmpty) pw.Center(child: pw.Text(s.tagline, style: pw.TextStyle(fontSize: f(7.5)))),
+      if (s.address.isNotEmpty) pw.Center(child: pw.Text(s.address, textAlign: pw.TextAlign.center, style: pw.TextStyle(fontSize: f(7.5)))),
+      if (s.phone.isNotEmpty) pw.Center(child: pw.Text(s.phone, style: pw.TextStyle(fontSize: f(7.5)))),
+      if (s.ntn.isNotEmpty) pw.Center(child: pw.Text('NTN: ${s.ntn}', style: pw.TextStyle(fontSize: f(7.5)))),
+      line(),
+      pw.Center(child: pw.Text('$title ${d.number}', style: pw.TextStyle(fontSize: f(10), fontWeight: pw.FontWeight.bold))),
+      pw.Center(child: pw.Text(df.format(d.date), style: pw.TextStyle(fontSize: f(7.5)))),
+      line(),
+      for (final p in d.partyLines) pw.Text(p, style: pw.TextStyle(fontSize: f(8))),
+      if (d.partyLines.isNotEmpty) line(),
+      for (final r in d.rows) ...[
+        pw.Text(r.first, style: pw.TextStyle(fontSize: f(8.5), fontWeight: pw.FontWeight.bold)),
+        if (r.length > 1)
+          pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+            pw.Text(r.sublist(1, r.length - 1).where((e) => e.isNotEmpty && e != '0').join('  '), style: pw.TextStyle(fontSize: f(7.5))),
+            pw.Text(r.last, style: pw.TextStyle(fontSize: f(8.5))),
+          ]),
+        pw.SizedBox(height: 2),
+      ],
+      line(),
+      for (final t in d.totals)
+        pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+          pw.Text(t.key, style: pw.TextStyle(fontSize: f(8.5))),
+          pw.Text(t.value, style: pw.TextStyle(fontSize: f(8.5), fontWeight: pw.FontWeight.bold)),
+        ]),
+      if (d.note.isNotEmpty) ...[line(), pw.Text(d.note, style: pw.TextStyle(fontSize: f(7.5)))],
+      if (d.isInvoice && s.terms.isNotEmpty) ...[line(), pw.Text(s.terms, style: pw.TextStyle(fontSize: f(7)))],
+      if (d.isInvoice && s.showQr && d.qrData.isNotEmpty) ...[
+        pw.SizedBox(height: 6),
+        pw.Center(child: _qr(d.qrData, small ? 70 : 90)),
+      ],
+      pw.SizedBox(height: 6),
+      pw.Center(child: pw.Text(s.footer, textAlign: pw.TextAlign.center, style: pw.TextStyle(fontSize: f(7.5)))),
+      pw.Center(child: pw.Text('Powered by CASHLIFYPOS', style: pw.TextStyle(fontSize: f(6.5), color: PdfColors.grey700))),
+    ]);
+  }
+
+  // ---------------- Share / print ----------------
   /// Opens the Android share sheet (WhatsApp etc.)
   Future<void> share(PrintDoc d, String filename, {bool landscape = false}) async {
     final bytes = await build(d, landscape: landscape);
