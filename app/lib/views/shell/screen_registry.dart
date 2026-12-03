@@ -12,7 +12,9 @@ import '../admin/activity_log_view.dart';
 import '../admin/invoice_designer_view.dart';
 import '../admin/settings_view.dart';
 import '../admin/users_view.dart';
+import '../admin/backup_view.dart';
 import '../booking/book_order_view.dart';
+import '../dispatch/counter_sale_view.dart';
 import '../booking/credit_limits_view.dart';
 import '../booking/routes_view.dart';
 import '../booking/schemes_view.dart';
@@ -70,6 +72,7 @@ final List<ScreenDef> screens = [
   ScreenDef(Scr.routes, Icons.alt_route_rounded, Groups.booking, () => const RoutesView()),
   ScreenDef(Scr.schemes, Icons.local_offer_rounded, Groups.booking, () => const SchemesView()),
   // Dispatch
+  ScreenDef(Scr.counterSale, Icons.point_of_sale_rounded, Groups.dispatch, () => const CounterSaleView()),
   ScreenDef(Scr.orders, Icons.receipt_long_rounded, Groups.dispatch, () => const OrdersView()),
   ScreenDef(Scr.invoices, Icons.request_quote_rounded, Groups.dispatch, () => const InvoicesView()),
   ScreenDef(Scr.loadSheets, Icons.local_shipping_rounded, Groups.dispatch, () => const LoadSheetsView()),
@@ -107,6 +110,7 @@ final List<ScreenDef> screens = [
   ScreenDef(Scr.users, Icons.manage_accounts_rounded, Groups.admin, () => const UsersView()),
   ScreenDef(Scr.activityLog, Icons.history_rounded, Groups.admin, () => const ActivityLogView()),
   ScreenDef(Scr.invoiceDesign, Icons.design_services_rounded, Groups.admin, () => const InvoiceDesignerView()),
+  ScreenDef(Scr.backup, Icons.backup_rounded, Groups.admin, () => const BackupView()),
   ScreenDef(Scr.settings, Icons.settings_rounded, Groups.admin, () => const SettingsView()),
 ];
 

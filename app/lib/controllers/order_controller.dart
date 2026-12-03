@@ -2,6 +2,7 @@ import '../config/app_config.dart';
 import '../models/base_model.dart';
 import '../models/order.dart';
 import '../models/product.dart';
+import '../models/shop.dart';
 import '../models/tracking.dart';
 import '../models/user.dart';
 import '../services/local_db.dart';
@@ -172,6 +173,117 @@ class OrderController extends BaseController {
     return null;
   }
 
+  // ---------------- Counter sale / POS ----------------
+  static const walkInId = 'walk-in';
+
+  /// The "Walk-in customer" khata used for cash sales at the counter (created once).
+  Future<void> _ensureWalkIn() async {
+    if (shops.shop(walkInId) != null) return;
+    final s = Shop(id: walkInId, name: 'Walk-in Customer', khataNo: 'CASH');
+    await db.put(Col.shops, s.toMap());
+  }
+
+  /// Rate rule at the counter: not below the user's lowest rate, not above max(allowed, retail price).
+  String? counterRateError(List<OrderItem> items) {
+    for (final i in items) {
+      final p = inv.product(i.productId);
+      if (p == null) continue;
+      if (i.rate <= 0) return '${p.name}: rate must be more than zero';
+      final min = minRate(p);
+      if (i.rate + 0.0001 < min) return '${p.name}: lowest allowed rate is ${min.toStringAsFixed(2)}';
+      final max = maxRate(p) > p.rp ? maxRate(p) : p.rp;
+      if (i.rate - 0.0001 > max) return '${p.name}: highest allowed rate is ${max.toStringAsFixed(2)}';
+    }
+    return null;
+  }
+
+  /// Counter sale: invoice made, stock leaves the warehouse and the order is delivered in one step.
+  /// [shopId] empty = walk-in customer (must pay in full). [paid] goes to [payAccountId] (cash / bank).
+  /// Returns (error, order). Error 'CREDIT_LIMIT' = shop limit crossed (retry with [override]).
+  Future<(String?, SaleOrder?)> counterSale({
+    String shopId = '',
+    String customerName = '',
+    required List<OrderItem> items,
+    required double paid,
+    String payAccountId = '',
+    double extraDiscount = 0,
+    String notes = '',
+    bool override = false,
+  }) async {
+    final lines = items.where((i) => i.qty > 0).toList();
+    if (lines.isEmpty) return ('Add at least one item', null);
+    final rErr = counterRateError(lines);
+    if (rErr != null) return (rErr, null);
+    final need = <String, int>{};
+    for (final i in lines) {
+      need[i.productId] = (need[i.productId] ?? 0) + i.qty + i.freeQty;
+    }
+    final short = <String>[];
+    need.forEach((pid, q) {
+      final have = inv.warehouseQty(pid);
+      if (have < q) short.add('${inv.productName(pid)} (need $q, have $have)');
+    });
+    if (short.isNotEmpty) return ('Short stock in warehouse:\n${short.join('\n')}', null);
+
+    final walkIn = shopId.isEmpty;
+    if (walkIn) await _ensureWalkIn();
+    final sid = walkIn ? walkInId : shopId;
+    final shop = shops.shop(sid);
+    if (shop == null) return ('Shop not found', null);
+
+    final o = SaleOrder(
+      id: newId(),
+      no: db.nextNo(Col.orders),
+      shopId: sid,
+      bookerId: Session.userId,
+      salesmanId: Session.userId,
+      routeId: shop.routeId,
+      items: lines,
+      bookedItems: lines.map((e) => e.copy()).toList(),
+      notes: notes,
+    );
+    o.extraDiscount = extraDiscount;
+    o.counter = true;
+    o.customerName = customerName.trim();
+    if (o.net <= 0) return ('Total must be more than zero', null);
+    final pay = paid.clamp(0, o.net).toDouble();
+    if (walkIn && pay + 0.5 < o.net) return ('Walk-in customer must pay in full – choose a shop for credit (udhaar)', null);
+    final udhaar = o.net - pay;
+    if (!walkIn && udhaar > 0.5) {
+      final cc = shops.creditCheck(sid, udhaar);
+      if (cc.exceeds && !override) return ('CREDIT_LIMIT', null);
+      if (cc.exceeds) o.creditOverridden = true;
+    }
+
+    o.status = OrderStatus.delivered;
+    o.approvedBy = Session.userId;
+    o.paidNow = pay;
+    o.addEvent('booked', Session.userId, 'Counter sale');
+    o.addEvent('approved', Session.userId, o.creditOverridden ? 'Counter sale (credit limit override)' : 'Counter sale');
+    await _postInvoice(o);
+    o.addEvent('invoiced', Session.userId, o.invoiceLabel);
+    for (final i in lines) {
+      await inv.consume(i.productId, StockLoc.warehouse, i.qty + i.freeQty, 'sale', o.id);
+    }
+    o.deliveredAt = DateTime.now();
+    o.addEvent('delivered', Session.userId, pay >= o.net - 0.5 ? 'Paid in full' : 'Paid ${_money(pay)} · udhaar ${_money(udhaar)}');
+    await db.put(Col.orders, o.toMap());
+    await accounts.postCounterReceipt(
+      refId: o.id,
+      shopId: sid,
+      amount: pay,
+      accountId: payAccountId,
+      narration: 'Counter sale ${o.invoiceLabel} – payment',
+    );
+    await log('counter sale', 'Order', refId: o.id,
+        details: '${o.invoiceLabel} ${o.customerName.isNotEmpty ? o.customerName : shop.name} ${_money(o.net)} paid ${_money(pay)}');
+    changed();
+    return (null, o);
+  }
+
+  /// Counter sales made by anyone (newest first).
+  List<SaleOrder> get counterSales => orders.where((o) => o.counter).toList();
+
   /// Booker / admin edit before approval.
   Future<String?> updatePending(SaleOrder o, List<OrderItem> items, {String notes = ''}) async {
     if (o.status != OrderStatus.pending) return 'Only pending orders can be edited';
@@ -210,9 +322,9 @@ class OrderController extends BaseController {
 
   /// Approves every pending order that is within its credit limit.
   /// Returns (approved, skipped because of credit limit).
-  Future<(int, int)> approveAll() async {
+  Future<(int, int)> approveAll([List<SaleOrder>? only]) async {
     var ok = 0, skipped = 0;
-    for (final o in byStatus(OrderStatus.pending)) {
+    for (final o in only ?? byStatus(OrderStatus.pending)) {
       final err = await approve(o, notify: false);
       err == null ? ok++ : skipped++;
     }

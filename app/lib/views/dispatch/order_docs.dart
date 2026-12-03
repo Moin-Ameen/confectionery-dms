@@ -51,7 +51,8 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
     qrData: isInvoice ? invoiceQrData(o, shopName) : '',
     rowImageIds: [for (final i in o.items) inv.product(i.productId)?.imageId ?? ''],
     partyLines: [
-      shopName,
+      if (o.customerName.isNotEmpty) o.customerName,
+      if (o.customerName.isEmpty || o.shopId != 'walk-in') shopName,
       if ((shop?.khataNo ?? '').isNotEmpty) 'Khata: ${shop!.khataNo}',
       if ((shop?.owner ?? '').isNotEmpty) 'Owner: ${shop!.owner}',
       if ((shop?.phone ?? '').isNotEmpty) 'Phone: ${shop!.phone}',
@@ -67,8 +68,10 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
       if (o.itemDiscount > 0) MapEntry('Scheme discount', money(o.itemDiscount)),
       if (o.extraDiscount > 0) MapEntry('Extra discount', money(o.extraDiscount)),
       MapEntry('Net amount', money(o.net)),
-      if (isInvoice && s.showPrevBalance) MapEntry('Previous balance', money(balance - o.net)),
-      if (isInvoice && s.showPrevBalance) MapEntry('Total khata balance', money(balance)),
+      if (o.counter && o.paidNow > 0) MapEntry('Paid', money(o.paidNow)),
+      if (o.counter && o.net - o.paidNow > 0.5) MapEntry('Udhaar (credit)', money(o.net - o.paidNow)),
+      if (isInvoice && s.showPrevBalance && o.shopId != 'walk-in') MapEntry('Previous balance', money(balance - (o.net - o.paidNow))),
+      if (isInvoice && s.showPrevBalance && o.shopId != 'walk-in') MapEntry('Total khata balance', money(balance)),
     ],
     note: o.notes,
   );

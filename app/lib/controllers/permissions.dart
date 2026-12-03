@@ -18,6 +18,7 @@ class Scr {
   static const schemes = 'schemes';
   static const creditLimits = 'creditLimits';
   // Dispatch
+  static const counterSale = 'counterSale';
   static const orders = 'orders';
   static const invoices = 'invoices';
   static const loadSheets = 'loadSheets';
@@ -48,12 +49,13 @@ class Scr {
   static const activityLog = 'activityLog';
   static const invoiceDesign = 'invoiceDesign';
   static const settings = 'settings';
+  static const backup = 'backup';
 
   static const all = [
     dashboard, products, companies, purchases, stock, vanStock, adjust, alerts,
-    routes, shops, creditLimits, booking, schemes, orders, invoices, loadSheets, delivery, returns,
+    routes, shops, creditLimits, booking, schemes, counterSale, orders, invoices, loadSheets, delivery, returns,
     recovery, slips, outstanding, chartAccounts, vouchers, ledgers, cashbook, expenses, finReports,
-    salesmanReport, performance, commission, liveMap, routeHistory, gpsAlerts, users, activityLog, invoiceDesign, settings,
+    salesmanReport, performance, commission, liveMap, routeHistory, gpsAlerts, users, activityLog, invoiceDesign, backup, settings,
   ];
 
   static const titles = {
@@ -70,6 +72,7 @@ class Scr {
     booking: 'Book Order',
     schemes: 'Schemes',
     creditLimits: 'Credit Limits',
+    counterSale: 'Counter Sale / POS',
     orders: 'Orders & Approval',
     invoices: 'Invoices',
     loadSheets: 'Load Sheets',
@@ -93,6 +96,7 @@ class Scr {
     users: 'Users & Roles',
     activityLog: 'Activity Log',
     invoiceDesign: 'Invoice Designer',
+    backup: 'Data Backup',
     settings: 'Settings & Sync',
   };
 }
@@ -121,6 +125,7 @@ Set<String> defaultPermissions(UserRole role) {
       final m = {for (final s in Scr.all) s: _full};
       m[Scr.users] = _v;
       m[Scr.settings] = _v;
+      m[Scr.backup] = _v;
       return _grant(m);
     case UserRole.accountant:
       return _grant({
@@ -144,6 +149,7 @@ Set<String> defaultPermissions(UserRole role) {
     case UserRole.cashier:
       return _grant({
         Scr.dashboard: _v,
+        Scr.counterSale: _va,
         Scr.slips: _vap,
         Scr.invoices: _v,
         Scr.cashbook: _va,

@@ -112,6 +112,9 @@ class SaleOrder implements BaseModel {
   double? lat;
   double? lng;
   bool creditHold; // exceeded credit limit, needs admin override
+  bool counter; // counter sale / POS (walk-in or shop at the counter)
+  double paidNow; // paid at the counter (cash / bank) – reduces the bill's pending
+  String customerName; // walk-in customer name (counter sale)
   bool creditOverridden;
   String approvedBy;
   String loadSheetId;
@@ -137,6 +140,9 @@ class SaleOrder implements BaseModel {
     this.lat,
     this.lng,
     this.creditHold = false,
+    this.counter = false,
+    this.paidNow = 0,
+    this.customerName = '',
     this.creditOverridden = false,
     this.approvedBy = '',
     this.loadSheetId = '',
@@ -179,6 +185,9 @@ class SaleOrder implements BaseModel {
         'lat': lat,
         'lng': lng,
         'creditHold': creditHold,
+        'counter': counter,
+        'paidNow': paidNow,
+        'customerName': customerName,
         'creditOverridden': creditOverridden,
         'approvedBy': approvedBy,
         'loadSheetId': loadSheetId,
@@ -205,6 +214,9 @@ class SaleOrder implements BaseModel {
         lat: m['lat'] == null ? null : toD(m['lat']),
         lng: m['lng'] == null ? null : toD(m['lng']),
         creditHold: m['creditHold'] == true,
+        counter: m['counter'] == true,
+        paidNow: toD(m['paidNow']),
+        customerName: toS(m['customerName']),
         creditOverridden: m['creditOverridden'] == true,
         approvedBy: toS(m['approvedBy']),
         loadSheetId: toS(m['loadSheetId']),

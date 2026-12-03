@@ -468,6 +468,21 @@ class AccountsController extends BaseController {
     await post(type: VoucherType.recovery, refId: refId, narration: narration, lines: lines);
   }
 
+  /// Payment taken at the counter: cash / bank in, shop khata credited.
+  Future<void> postCounterReceipt({
+    required String refId,
+    required String shopId,
+    required double amount,
+    required String accountId,
+    required String narration,
+  }) async {
+    if (amount <= 0) return;
+    await post(type: VoucherType.cashReceipt, refId: refId, narration: narration, lines: [
+      VoucherLine(accountId: accountId.isEmpty ? _id(SysAcc.cash) : accountId, debit: amount),
+      VoucherLine(accountId: _id(SysAcc.receivable), credit: amount, partyType: PartyType.shop, partyId: shopId),
+    ]);
+  }
+
   /// Items returned at delivery: reduce sale & shop khata, put cost back to stock.
   Future<void> postInvoiceEdit({
     required String refId,

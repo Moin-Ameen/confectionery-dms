@@ -18,9 +18,14 @@ import 'invoice_sheet.dart';
 import 'order_docs.dart';
 import 'order_timeline.dart';
 
-class OrdersView extends StatelessWidget {
+class OrdersView extends StatefulWidget {
   const OrdersView({super.key});
 
+  @override
+  State<OrdersView> createState() => _OrdersViewState();
+}
+
+class _OrdersViewState extends State<OrdersView> {
   static const _tabs = [
     (OrderStatus.pending, 'Pending'),
     (OrderStatus.approved, 'Approved'),
@@ -30,11 +35,18 @@ class OrdersView extends StatelessWidget {
     ('closed', 'Rejected / returned'),
   ];
 
+  String? _booker; // admin filter: one booker's orders
+
   @override
   Widget build(BuildContext context) {
     final oc = context.watch<OrderController>();
     final auth = context.watch<AuthController>();
-    final orders = oc.visibleOrders;
+    final users = context.watch<UserController>();
+    final all = oc.visibleOrders;
+    final isAdmin = auth.user!.role.isAdminLevel;
+    final bookerIds = <String>{for (final o in all) if (o.bookerId.isNotEmpty) o.bookerId}.toList()
+      ..sort((a, b) => users.nameOf(a).compareTo(users.nameOf(b)));
+    final orders = _booker == null ? all : all.where((o) => o.bookerId == _booker).toList();
     List<SaleOrder> of(String s) {
       if (s == 'closed') {
         return orders.where((o) => o.status == OrderStatus.rejected || o.status == OrderStatus.cancelled).toList();
@@ -47,23 +59,43 @@ class OrdersView extends StatelessWidget {
 
     final canApprove = auth.can(Scr.orders, PermAction.approve);
     final canInvoice = canApprove || auth.can(Scr.loadSheets, PermAction.add);
+    final who = _booker == null ? '' : ' of ${users.nameOf(_booker!)}';
 
     Widget? header(String status, List<SaleOrder> list) {
       if (list.isEmpty) return null;
       if (status == OrderStatus.pending && canApprove) {
-        return FilledButton.icon(
-          icon: const Icon(Icons.done_all_rounded),
-          label: Text('Approve all (${list.length})'),
-          onPressed: () async {
-            final ok = await confirmDialog(context, 'Approve all',
-                'Approve all ${list.length} pending orders? Orders over the credit limit are skipped (approve them one by one).');
-            if (!ok) return;
-            final (done, skipped) = await oc.approveAll();
-            if (context.mounted) {
-              showSnack(context, '$done approved${skipped > 0 ? ' · $skipped skipped (credit limit)' : ''}');
-            }
-          },
-        );
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (canInvoice)
+            FilledButton.icon(
+              icon: const Icon(Icons.bolt_rounded),
+              label: Text('Approve + Invoice all (${list.length})'),
+              onPressed: () async {
+                final ok = await confirmDialog(context, 'Approve + Invoice',
+                    'Approve all ${list.length} pending orders$who and make their invoices in one go? Orders over the credit limit are skipped.');
+                if (!ok) return;
+                final ids = list.map((o) => o.id).toSet();
+                final (done, skipped) = await oc.approveAll(list);
+                if (!context.mounted) return;
+                if (skipped > 0) showSnack(context, '$skipped skipped (credit limit) – approve them one by one');
+                final approved = oc.byStatus(OrderStatus.approved).where((o) => ids.contains(o.id)).toList();
+                if (done > 0 && approved.isNotEmpty) await showMakeInvoiceSheet(context, approved);
+              },
+            ),
+          if (canInvoice) const Gap(8),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.done_all_rounded),
+            label: Text('Approve only (${list.length})'),
+            onPressed: () async {
+              final ok = await confirmDialog(context, 'Approve all',
+                  'Approve all ${list.length} pending orders$who? Orders over the credit limit are skipped (approve them one by one).');
+              if (!ok) return;
+              final (done, skipped) = await oc.approveAll(list);
+              if (context.mounted) {
+                showSnack(context, '$done approved${skipped > 0 ? ' · $skipped skipped (credit limit)' : ''}');
+              }
+            },
+          ),
+        ]);
       }
       if (status == OrderStatus.approved && canInvoice) {
         return FilledButton.icon(
@@ -75,6 +107,10 @@ class OrdersView extends StatelessWidget {
       return null;
     }
 
+    final tabsView = TabBarView(children: [
+      for (final t in _tabs) _OrderList(list: of(t.$1), header: header(t.$1, of(t.$1))),
+    ]);
+
     return DefaultTabController(
       length: _tabs.length,
       child: ShellPage(
@@ -84,9 +120,37 @@ class OrdersView extends StatelessWidget {
           tabAlignment: TabAlignment.start,
           tabs: [for (final t in _tabs) Tab(text: '${t.$2} (${of(t.$1).length})')],
         ),
-        body: TabBarView(children: [
-          for (final t in _tabs) _OrderList(list: of(t.$1), header: header(t.$1, of(t.$1))),
-        ]),
+        body: !isAdmin || bookerIds.length < 2
+            ? tabsView
+            : Column(children: [
+                SizedBox(
+                  height: 52,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                            label: const Text('All bookers'),
+                            selected: _booker == null,
+                            onSelected: (_) => setState(() => _booker = null)),
+                      ),
+                      for (final b in bookerIds)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            label: Text(
+                                '${users.nameOf(b)} (${all.where((o) => o.bookerId == b && (o.status == OrderStatus.pending || o.status == OrderStatus.approved)).length})'),
+                            selected: _booker == b,
+                            onSelected: (_) => setState(() => _booker = b),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Expanded(child: tabsView),
+              ]),
       ),
     );
   }

@@ -23,7 +23,7 @@ class PendingBill {
   final SaleOrder order;
   final double recovered;
   PendingBill(this.order, this.recovered);
-  double get pending => order.net - recovered;
+  double get pending => order.net - order.paidNow - recovered;
   int get ageDays => DateTime.now().difference(order.invoicedAt ?? order.date).inDays;
 }
 
@@ -182,6 +182,24 @@ class ShopController extends BaseController {
   }
 
   /// Delivered bills of a shop that are not fully recovered (bill-wise).
+  /// Every unpaid invoice of every shop (one pass) – for booker-wise outstanding.
+  List<PendingBill> allPendingBills() {
+    final recovered = <String, double>{};
+    for (final r in db.all(Col.recoveries)) {
+      final oid = toS(r['orderId']);
+      if (oid.isEmpty) continue;
+      recovered[oid] = (recovered[oid] ?? 0) + toD(r['amount']);
+    }
+    final out = <PendingBill>[];
+    for (final m in db.all(Col.orders)) {
+      if (!OrderStatus.billed.contains(toS(m['status']))) continue;
+      final o = SaleOrder.fromMap(m);
+      final pb = PendingBill(o, recovered[o.id] ?? 0);
+      if (pb.pending > 0.5) out.add(pb);
+    }
+    return out;
+  }
+
   List<PendingBill> pendingBills(String shopId) {
     final recovered = <String, double>{};
     for (final r in db.all(Col.recoveries)) {
