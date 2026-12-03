@@ -73,6 +73,31 @@ class PdfService {
   Future<Uint8List> build(PrintDoc d, {bool landscape = false, InvoiceSettings? settings}) async {
     final s = settings ?? loadInvoiceSettings();
     final logo = s.showLogo ? await _img(s.logoId) : null;
+    final qrImg = d.isInvoice && s.showQr && s.qrMode == 'image' ? await _img(s.qrImageId) : null;
+    final qrData = d.isInvoice && s.showQr ? s.qrText(d.qrData) : '';
+    pw.Widget? qr(double size) {
+      final pw.Widget? code = qrImg != null
+          ? pw.Image(qrImg, width: size, height: size, fit: pw.BoxFit.contain)
+          : (qrData.isNotEmpty ? _qr(qrData, size) : null);
+      if (code == null) return null;
+      // white backing so the QR stays scannable on the coloured "modern" header band
+      return pw.Container(
+        padding: const pw.EdgeInsets.all(3),
+        decoration: pw.BoxDecoration(color: PdfColors.white, borderRadius: pw.BorderRadius.circular(3)),
+        child: pw.Column(mainAxisSize: pw.MainAxisSize.min, children: [
+          code,
+          if (s.qrCaption.trim().isNotEmpty) ...[
+            pw.SizedBox(height: 2),
+            pw.SizedBox(
+              width: size + 24,
+              child: pw.Text(s.qrCaption.trim(),
+                  textAlign: pw.TextAlign.center, style: pw.TextStyle(fontSize: _f(s, 6.5), color: PdfColors.grey800)),
+            ),
+          ],
+        ]),
+      );
+    }
+
     final photos = <pw.MemoryImage?>[];
     final withPhotos = d.isInvoice && s.showPhotos && d.rowImageIds.isNotEmpty;
     if (withPhotos) {
@@ -85,14 +110,14 @@ class PdfService {
     if (format.height == double.infinity) {
       doc.addPage(pw.Page(
         pageFormat: format.copyWith(marginLeft: 6, marginRight: 6, marginTop: 8, marginBottom: 8),
-        build: (_) => _roll(d, s, logo),
+        build: (_) => _roll(d, s, logo, qr(format.width < 170 ? 70 : 90)),
       ));
     } else {
       final small = format == PdfPageFormat.a5;
       doc.addPage(pw.MultiPage(
         pageFormat: format,
         margin: pw.EdgeInsets.all(small ? 18 : 28),
-        header: (ctx) => ctx.pageNumber == 1 ? _header(d, s, logo) : pw.SizedBox(),
+        header: (ctx) => ctx.pageNumber == 1 ? _header(d, s, logo, qr(small ? 52 : 60)) : pw.SizedBox(),
         footer: (ctx) => _footer(s, ctx),
         build: (ctx) => _body(d, s, photos, withPhotos),
       ));
@@ -113,16 +138,13 @@ class PdfService {
   pw.Widget _qr(String data, double size) =>
       pw.BarcodeWidget(barcode: pw.Barcode.qrCode(), data: data, width: size, height: size, drawText: false);
 
-  pw.Widget _header(PrintDoc d, InvoiceSettings s, pw.MemoryImage? logo) {
+  pw.Widget _header(PrintDoc d, InvoiceSettings s, pw.MemoryImage? logo, pw.Widget? qrW) {
     final color = PdfColor.fromInt(s.color);
     final modern = s.template == 'modern';
     final minimal = s.template == 'minimal';
     final txt = modern ? PdfColors.white : (minimal ? PdfColors.black : color);
     final sub = modern ? PdfColors.white : PdfColors.grey800;
-    final title = d.isInvoice ? s.title : d.title;
     final center = s.headerAlign == 'center';
-    final df = DateFormat('dd-MM-yyyy hh:mm a');
-    final qr = d.isInvoice && s.showQr && d.qrData.isNotEmpty;
 
     final business = pw.Column(
       crossAxisAlignment: center ? pw.CrossAxisAlignment.center : pw.CrossAxisAlignment.start,
@@ -136,36 +158,26 @@ class PdfService {
       ],
     );
     final logoW = logo == null ? null : pw.Container(width: 54, height: 54, child: pw.Image(logo, fit: pw.BoxFit.contain));
-    final titleBlock = pw.Column(
-      crossAxisAlignment: center ? pw.CrossAxisAlignment.center : pw.CrossAxisAlignment.end,
-      children: [
-        pw.Text(title, style: pw.TextStyle(fontSize: _f(s, 18), fontWeight: pw.FontWeight.bold, color: txt)),
-        if (d.number.isNotEmpty) pw.Text(d.number, style: pw.TextStyle(fontSize: _f(s, 11), color: sub, fontWeight: pw.FontWeight.bold)),
-        pw.Text(df.format(d.date), style: pw.TextStyle(fontSize: _f(s, 8.5), color: sub)),
-      ],
-    );
-
     pw.Widget content;
     if (center) {
-      content = pw.Column(children: [
-        if (logoW != null) logoW,
-        if (logoW != null) pw.SizedBox(height: 4),
-        business,
-        pw.SizedBox(height: 6),
-        pw.Row(mainAxisAlignment: pw.MainAxisAlignment.center, crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
-          titleBlock,
-          if (qr) pw.SizedBox(width: 14),
-          if (qr) _qr(d.qrData, 52),
-        ]),
+      content = pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
+        if (qrW != null) pw.SizedBox(width: 60),
+        pw.Expanded(
+          child: pw.Column(children: [
+            if (logoW != null) logoW,
+            if (logoW != null) pw.SizedBox(height: 4),
+            business,
+          ]),
+        ),
+        if (qrW != null) qrW,
       ]);
     } else {
       content = pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
         if (logoW != null) logoW,
         if (logoW != null) pw.SizedBox(width: 10),
         pw.Expanded(child: business),
-        titleBlock,
-        if (qr) pw.SizedBox(width: 10),
-        if (qr) _qr(d.qrData, 56),
+        if (qrW != null) pw.SizedBox(width: 10),
+        if (qrW != null) qrW,
       ]);
     }
 
@@ -181,6 +193,20 @@ class PdfService {
       pw.SizedBox(height: 8),
       if (!modern) pw.Divider(color: minimal ? PdfColors.black : color, thickness: minimal ? 0.6 : 1.4),
       pw.SizedBox(height: 6),
+    ]);
+  }
+
+  /// INVOICE / number / date – sits on the right of the party box.
+  pw.Widget _titleBlock(PrintDoc d, InvoiceSettings s) {
+    final color = PdfColor.fromInt(s.color);
+    final txt = s.template == 'minimal' ? PdfColors.black : color;
+    final title = d.isInvoice ? s.title : d.title;
+    final df = DateFormat('dd-MM-yyyy hh:mm a');
+    return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
+      pw.Text(title, style: pw.TextStyle(fontSize: _f(s, 18), fontWeight: pw.FontWeight.bold, color: txt)),
+      if (d.number.isNotEmpty)
+        pw.Text(d.number, style: pw.TextStyle(fontSize: _f(s, 11), color: PdfColors.grey800, fontWeight: pw.FontWeight.bold)),
+      pw.Text(df.format(d.date), style: pw.TextStyle(fontSize: _f(s, 8.5), color: PdfColors.grey800)),
     ]);
   }
 
@@ -239,22 +265,31 @@ class PdfService {
     );
 
     return [
-      if (d.partyLines.isNotEmpty)
-        pw.Container(
-          width: double.infinity,
-          padding: const pw.EdgeInsets.all(8),
-          margin: const pw.EdgeInsets.only(bottom: 10),
-          decoration: pw.BoxDecoration(
-            color: minimal ? null : light,
-            border: minimal ? pw.Border.all(color: PdfColors.grey500, width: 0.5) : null,
-            borderRadius: pw.BorderRadius.circular(4),
-          ),
-          child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            for (var i = 0; i < d.partyLines.length; i++)
-              pw.Text(d.partyLines[i],
-                  style: pw.TextStyle(fontSize: _f(s, i == 0 ? 11 : 8.5), fontWeight: i == 0 ? pw.FontWeight.bold : null)),
-          ]),
-        ),
+      pw.Padding(
+        padding: const pw.EdgeInsets.only(bottom: 10),
+        child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+          if (d.partyLines.isNotEmpty)
+            pw.Expanded(
+              child: pw.Container(
+                padding: const pw.EdgeInsets.all(8),
+                decoration: pw.BoxDecoration(
+                  color: minimal ? null : light,
+                  border: minimal ? pw.Border.all(color: PdfColors.grey500, width: 0.5) : null,
+                  borderRadius: pw.BorderRadius.circular(4),
+                ),
+                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                  for (var i = 0; i < d.partyLines.length; i++)
+                    pw.Text(d.partyLines[i],
+                        style: pw.TextStyle(fontSize: _f(s, i == 0 ? 11 : 8.5), fontWeight: i == 0 ? pw.FontWeight.bold : null)),
+                ]),
+              ),
+            )
+          else
+            pw.Spacer(),
+          pw.SizedBox(width: 14),
+          _titleBlock(d, s),
+        ]),
+      ),
       table,
       if (d.totals.isNotEmpty) pw.SizedBox(height: 10),
       if (d.totals.isNotEmpty)
@@ -320,7 +355,7 @@ class PdfService {
   }
 
   // ---------------- 80 / 58 mm thermal roll ----------------
-  pw.Widget _roll(PrintDoc d, InvoiceSettings s, pw.MemoryImage? logo) {
+  pw.Widget _roll(PrintDoc d, InvoiceSettings s, pw.MemoryImage? logo, pw.Widget? qrW) {
     final small = s.paper == '58mm';
     double f(double v) => (small ? v * 0.85 : v) * s.fontScale;
     final df = DateFormat('dd-MM-yyyy hh:mm a');
@@ -359,9 +394,9 @@ class PdfService {
         ]),
       if (d.note.isNotEmpty) ...[line(), pw.Text(d.note, style: pw.TextStyle(fontSize: f(7.5)))],
       if (d.isInvoice && s.terms.isNotEmpty) ...[line(), pw.Text(s.terms, style: pw.TextStyle(fontSize: f(7)))],
-      if (d.isInvoice && s.showQr && d.qrData.isNotEmpty) ...[
+      if (qrW != null) ...[
         pw.SizedBox(height: 6),
-        pw.Center(child: _qr(d.qrData, small ? 70 : 90)),
+        pw.Center(child: qrW),
       ],
       pw.SizedBox(height: 6),
       pw.Center(child: pw.Text(s.footer, textAlign: pw.TextAlign.center, style: pw.TextStyle(fontSize: f(7.5)))),

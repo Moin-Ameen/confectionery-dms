@@ -40,6 +40,7 @@ class _CounterSaleViewState extends State<CounterSaleView> {
   bool _walkIn = true;
   Shop? _shop;
   String _q = '';
+  String? _cat;
   bool _busy = false;
 
   double _defaultRate(Product p) => _walkIn && p.rp > 0 ? p.rp : p.tp;
@@ -57,10 +58,7 @@ class _CounterSaleViewState extends State<CounterSaleView> {
       } else {
         _cart.insert(0, _Line(p, 1));
       }
-      _search.clear();
-      _q = '';
     });
-    FocusScope.of(context).unfocus();
   }
 
   Future<void> _pickShop() async {
@@ -118,9 +116,17 @@ class _CounterSaleViewState extends State<CounterSaleView> {
     final shops = context.watch<ShopController>();
     final items = _items(oc);
     final total = items.fold(0.0, (s, i) => s + i.amount);
-    final results = _q.isEmpty
-        ? <Product>[]
-        : inv.myProducts.where((p) => p.name.toLowerCase().contains(_q) || p.category.toLowerCase().contains(_q)).take(30).toList();
+    final all = inv.myProducts;
+    final cats = <String>{for (final p in all) if (p.category.trim().isNotEmpty) p.category.trim()}.toList()..sort();
+    final results = all
+        .where((p) =>
+            (_cat == null || p.category.trim() == _cat) &&
+            (_q.isEmpty || p.name.toLowerCase().contains(_q) || p.category.toLowerCase().contains(_q)))
+        .toList()
+      ..sort((a, b) {
+        final sa = inv.warehouseQty(a.id) > 0 ? 0 : 1, sb = inv.warehouseQty(b.id) > 0 ? 0 : 1;
+        return sa != sb ? sa - sb : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
 
     return ShellPage(
       title: 'Counter Sale',
@@ -182,7 +188,7 @@ class _CounterSaleViewState extends State<CounterSaleView> {
               onChanged: (v) => setState(() => _q = v.trim().toLowerCase()),
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search_rounded),
-                hintText: 'Search product to add',
+                hintText: 'Search product',
                 suffixIcon: _q.isEmpty
                     ? null
                     : IconButton(
@@ -194,63 +200,101 @@ class _CounterSaleViewState extends State<CounterSaleView> {
                       ),
               ),
             ),
-            if (results.isNotEmpty) ...[
+            if (_cart.isNotEmpty) ...[
+              SectionTitle('Cart (${_cart.length})',
+                  trailing: TextButton(onPressed: () => setState(_cart.clear), child: const Text('Clear'))),
+              for (final l in _cart)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: AppCard(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                    child: Row(children: [
+                      ProductThumb(imageId: l.p.imageId, name: l.p.name, size: 44),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(l.p.name, style: const TextStyle(fontWeight: FontWeight.w600), maxLines: 2, overflow: TextOverflow.ellipsis),
+                          InkWell(
+                            onTap: () => _editRate(l),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              child: Text(
+                                '@ ${num2(l.rate ?? _defaultRate(l.p))} ✎ · ${money(oc.buildItem(l.p, l.qty, rate: l.rate ?? _defaultRate(l.p)).amount)}',
+                                style: TextStyle(fontSize: 12, color: l.rate != null ? AppColors.amber : AppColors.muted),
+                              ),
+                            ),
+                          ),
+                        ]),
+                      ),
+                      QtyStepper(
+                        value: l.qty,
+                        onChanged: (v) => setState(() {
+                          if (v <= 0) {
+                            _cart.remove(l);
+                          } else {
+                            l.qty = v;
+                          }
+                        }),
+                      ),
+                    ]),
+                  ),
+                ),
+            ],
+            if (cats.length > 1) ...[
               const Gap(8),
-              AppCard(
-                padding: EdgeInsets.zero,
-                child: Column(children: [
-                  for (final p in results)
-                    ListTile(
-                      leading: ProductThumb(imageId: p.imageId, name: p.name, size: 40),
-                      title: Text(p.name),
-                      subtitle: Text('Stock ${p.packLabel(inv.warehouseQty(p.id))} · ${money(_defaultRate(p))}'),
-                      trailing: const Icon(Icons.add_circle_rounded, color: AppColors.green),
-                      enabled: inv.warehouseQty(p.id) > 0,
-                      onTap: () => _add(p),
+              SizedBox(
+                height: 42,
+                child: ListView(scrollDirection: Axis.horizontal, children: [
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(label: const Text('All'), selected: _cat == null, onSelected: (_) => setState(() => _cat = null)),
+                  ),
+                  for (final c in cats)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(label: Text(c), selected: _cat == c, onSelected: (_) => setState(() => _cat = c)),
                     ),
                 ]),
               ),
-            ] else if (_q.isNotEmpty)
-              const Padding(padding: EdgeInsets.all(12), child: Text('No product found', style: TextStyle(color: AppColors.muted))),
-            SectionTitle('Cart (${_cart.length})'),
-            if (_cart.isEmpty)
-              const EmptyState(icon: Icons.point_of_sale_rounded, text: 'Search a product above to start the sale'),
-            for (final l in _cart)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: AppCard(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-                  child: Row(children: [
-                    ProductThumb(imageId: l.p.imageId, name: l.p.name, size: 44),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(l.p.name, style: const TextStyle(fontWeight: FontWeight.w600), maxLines: 2, overflow: TextOverflow.ellipsis),
-                        InkWell(
-                          onTap: () => _editRate(l),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 2),
-                            child: Text(
-                              '@ ${num2(l.rate ?? _defaultRate(l.p))} ✎ · ${money(oc.buildItem(l.p, l.qty, rate: l.rate ?? _defaultRate(l.p)).amount)}',
-                              style: TextStyle(fontSize: 12, color: l.rate != null ? AppColors.amber : AppColors.muted),
-                            ),
+            ],
+            SectionTitle('Products (${results.length})'),
+            if (all.isEmpty)
+              const EmptyState(icon: Icons.inventory_2_outlined, text: 'No products yet – add them in Products')
+            else if (results.isEmpty)
+              const Padding(padding: EdgeInsets.all(12), child: Text('No product found', style: TextStyle(color: AppColors.muted)))
+            else
+              for (final p in results)
+                Builder(builder: (_) {
+                  final stock = inv.warehouseQty(p.id);
+                  final inCart = _cart.where((l) => l.p.id == p.id).fold(0, (s, l) => s + l.qty);
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Opacity(
+                      opacity: stock > 0 ? 1 : 0.45,
+                      child: AppCard(
+                        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                        onTap: stock > 0 ? () => _add(p) : () => showSnack(context, '${p.name}: no stock in warehouse', error: true),
+                        child: Row(children: [
+                          ProductThumb(imageId: p.imageId, name: p.name, size: 44),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600), maxLines: 2, overflow: TextOverflow.ellipsis),
+                              Text(stock > 0 ? 'Stock ${p.packLabel(stock)}' : 'Out of stock',
+                                  style: TextStyle(fontSize: 12, color: stock > 0 ? AppColors.muted : AppColors.red)),
+                            ]),
                           ),
-                        ),
-                      ]),
+                          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                            Text(money(_defaultRate(p)), style: const TextStyle(fontWeight: FontWeight.w700)),
+                            if (inCart > 0) StatusChip('$inCart in cart', color: AppColors.green),
+                          ]),
+                          const SizedBox(width: 6),
+                          Icon(Icons.add_circle_rounded, color: stock > 0 ? AppColors.green : AppColors.muted),
+                        ]),
+                      ),
                     ),
-                    QtyStepper(
-                      value: l.qty,
-                      onChanged: (v) => setState(() {
-                        if (v <= 0) {
-                          _cart.remove(l);
-                        } else {
-                          l.qty = v;
-                        }
-                      }),
-                    ),
-                  ]),
-                ),
-              ),
+                  );
+                }),
           ]),
         ),
         SafeArea(

@@ -103,9 +103,10 @@ class BtPrinterService {
     if (d.note.isNotEmpty) line(d.note);
     center(true);
     if (d.isInvoice && s.terms.isNotEmpty) line(s.terms);
-    if (d.isInvoice && s.showQr && d.qrData.isNotEmpty) {
+    final qrText = d.isInvoice && s.showQr ? s.qrText(d.qrData).isNotEmpty ? s.qrText(d.qrData) : (s.qrMode == 'image' ? s.qrLink.trim() : '') : '';
+    if (qrText.isNotEmpty) {
       // ESC/POS QR (model 2): size, error level, store data, print
-      final data = latin1.encode(_ascii(d.qrData));
+      final data = latin1.encode(_ascii(qrText));
       final len = data.length + 3;
       cmd([_gs, 0x28, 0x6B, 4, 0, 0x31, 0x41, 0x32, 0x00]);
       cmd([_gs, 0x28, 0x6B, 3, 0, 0x31, 0x43, width > 40 ? 6 : 5]);
@@ -113,6 +114,7 @@ class BtPrinterService {
       cmd([_gs, 0x28, 0x6B, len & 0xFF, (len >> 8) & 0xFF, 0x31, 0x50, 0x30, ...data]);
       cmd([_gs, 0x28, 0x6B, 3, 0, 0x31, 0x51, 0x30]);
       text('\n');
+      if (s.qrCaption.trim().isNotEmpty) line(s.qrCaption.trim());
     }
     line(s.footer);
     line('Powered by CASHLIFYPOS');

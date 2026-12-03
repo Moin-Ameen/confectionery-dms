@@ -52,6 +52,8 @@ class _InvoiceDesignerViewState extends State<InvoiceDesignerView> {
       'title': TextEditingController(text: _s.title),
       'terms': TextEditingController(text: _s.terms),
       'footer': TextEditingController(text: _s.footer),
+      'qrLink': TextEditingController(text: _s.qrLink),
+      'qrCaption': TextEditingController(text: _s.qrCaption),
     };
   }
 
@@ -65,6 +67,8 @@ class _InvoiceDesignerViewState extends State<InvoiceDesignerView> {
     _s.title = _t['title']!.text.trim().isEmpty ? 'INVOICE' : _t['title']!.text.trim();
     _s.terms = _t['terms']!.text.trim();
     _s.footer = _t['footer']!.text.trim();
+    _s.qrLink = _t['qrLink']!.text.trim();
+    _s.qrCaption = _t['qrCaption']!.text.trim();
   }
 
   void _set(VoidCallback f) => setState(() {
@@ -85,6 +89,15 @@ class _InvoiceDesignerViewState extends State<InvoiceDesignerView> {
     try {
       final id = await ImageService.instance.pick(camera: camera);
       if (id != null) _set(() => _s.logoId = id);
+    } catch (_) {
+      if (mounted) showSnack(context, 'Could not get the picture', error: true);
+    }
+  }
+
+  Future<void> _pickQr() async {
+    try {
+      final id = await ImageService.instance.pick(camera: false);
+      if (id != null) _set(() => _s.qrImageId = id);
     } catch (_) {
       if (mounted) showSnack(context, 'Could not get the picture', error: true);
     }
@@ -291,7 +304,57 @@ class _InvoiceDesignerViewState extends State<InvoiceDesignerView> {
         const Text('A', style: TextStyle(fontSize: 20)),
       ]),
       const SectionTitle('What to show'),
-      _switch('QR code', _s.showQr, (v) => _s.showQr = v, sub: 'Scan with the app to open the invoice'),
+      _switch('QR code', _s.showQr, (v) => _s.showQr = v, sub: 'Top right of the invoice'),
+      if (_s.showQr)
+        AppCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Text('What should the QR open?', style: TextStyle(fontWeight: FontWeight.w600)),
+            const Gap(8),
+            SegmentedButton<String>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: 'link', icon: Icon(Icons.link_rounded), label: Text('My link')),
+                ButtonSegment(value: 'image', icon: Icon(Icons.qr_code_2_rounded), label: Text('My QR')),
+                ButtonSegment(value: 'invoice', icon: Icon(Icons.receipt_rounded), label: Text('Bill info')),
+              ],
+              selected: {_s.qrMode},
+              onSelectionChanged: (v) => _set(() => _s.qrMode = v.first),
+            ),
+            const Gap(10),
+            if (_s.qrMode == 'link')
+              TextField(
+                controller: _t['qrLink'],
+                keyboardType: TextInputType.url,
+                onChanged: (_) => _dirty = true,
+                decoration: const InputDecoration(
+                  labelText: 'Link (e.g. WhatsApp group link)',
+                  hintText: 'https://chat.whatsapp.com/…',
+                ),
+              ),
+            if (_s.qrMode == 'image')
+              Row(children: [
+                ProductThumb(key: ValueKey(_s.qrImageId), imageId: _s.qrImageId, name: 'QR', size: 64),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    TextButton.icon(
+                        onPressed: _pickQr, icon: const Icon(Icons.photo_library_rounded), label: const Text('Upload QR picture')),
+                    const Text('Thermal printer prints the link QR (fill "My link" too).',
+                        style: TextStyle(fontSize: 11, color: AppColors.muted)),
+                  ]),
+                ),
+              ]),
+            if (_s.qrMode == 'invoice')
+              const Text('QR holds invoice no., shop and amount – scan in the app to open the invoice.',
+                  style: TextStyle(fontSize: 12, color: AppColors.muted)),
+            const Gap(10),
+            TextField(
+              controller: _t['qrCaption'],
+              onChanged: (_) => _dirty = true,
+              decoration: const InputDecoration(labelText: 'Text under QR (optional)', hintText: 'Scan to join our WhatsApp group'),
+            ),
+          ]),
+        ),
       _switch('Product photos', _s.showPhotos, (v) => _s.showPhotos = v, sub: 'A4 / A5 only'),
       _switch('Free pieces column', _s.showFreeCol, (v) => _s.showFreeCol = v),
       _switch('Rate column', _s.showRateCol, (v) => _s.showRateCol = v),

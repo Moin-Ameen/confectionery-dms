@@ -21,6 +21,10 @@ class InvoiceSettings implements BaseModel {
   double fontScale;
   bool showLogo;
   bool showQr;
+  String qrMode; // invoice (bill details) / link (client's own link e.g. WhatsApp group) / image (uploaded QR picture)
+  String qrLink;
+  String qrImageId;
+  String qrCaption; // small text under the QR
   bool showPhotos;
   bool showFreeCol;
   bool showDiscCol;
@@ -48,6 +52,10 @@ class InvoiceSettings implements BaseModel {
     this.fontScale = 1.0,
     this.showLogo = true,
     this.showQr = true,
+    this.qrMode = 'invoice',
+    this.qrLink = '',
+    this.qrImageId = '',
+    this.qrCaption = '',
     this.showPhotos = false,
     this.showFreeCol = true,
     this.showDiscCol = true,
@@ -61,6 +69,13 @@ class InvoiceSettings implements BaseModel {
   });
 
   bool get isRoll => paper == '80mm' || paper == '58mm';
+
+  /// Text to encode in the QR for a document (empty = no text QR).
+  String qrText(String invoiceData) => switch (qrMode) {
+        'link' => qrLink.trim(),
+        'image' => '',
+        _ => invoiceData,
+      };
 
   InvoiceSettings copy() => InvoiceSettings.fromMap(toMap());
 
@@ -82,6 +97,10 @@ class InvoiceSettings implements BaseModel {
         'fontScale': fontScale,
         'showLogo': showLogo,
         'showQr': showQr,
+        'qrMode': qrMode,
+        'qrLink': qrLink,
+        'qrImageId': qrImageId,
+        'qrCaption': qrCaption,
         'showPhotos': showPhotos,
         'showFreeCol': showFreeCol,
         'showDiscCol': showDiscCol,
@@ -113,6 +132,10 @@ class InvoiceSettings implements BaseModel {
       fontScale: m['fontScale'] is num ? (m['fontScale'] as num).toDouble() : 1.0,
       showLogo: b('showLogo', true),
       showQr: b('showQr', true),
+      qrMode: s('qrMode', 'invoice'),
+      qrLink: s('qrLink', ''),
+      qrImageId: s('qrImageId', ''),
+      qrCaption: s('qrCaption', ''),
       showPhotos: b('showPhotos', false),
       showFreeCol: b('showFreeCol', true),
       showDiscCol: b('showDiscCol', true),
