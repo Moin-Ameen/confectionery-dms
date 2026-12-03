@@ -12,6 +12,8 @@ import '../../models/order.dart';
 import '../../models/product.dart';
 import '../../models/shop.dart';
 import '../../models/user.dart';
+import '../../controllers/permissions.dart';
+import '../../services/image_service.dart';
 import '../shell/shell_page.dart';
 import '../widgets/common.dart';
 import '../widgets/product_image.dart';
@@ -50,22 +52,39 @@ class _CounterSaleViewState extends State<CounterSaleView> {
           if (l.qty > 0) oc.buildItem(l.p, l.qty, rate: l.rate ?? _defaultRate(l.p))
       ];
 
-  void _add(Product p) {
+  int _qtyOf(Product p) {
+    for (final l in _cart) {
+      if (l.p.id == p.id) return l.qty;
+    }
+    return 0;
+  }
+
+  void _setQty(Product p, int v) {
+    final stock = context.read<InventoryController>().warehouseQty(p.id);
+    if (v > stock) {
+      showSnack(context, '${p.name}: only ${p.packLabel(stock)} in warehouse', error: true);
+      v = stock;
+    }
     setState(() {
       final i = _cart.indexWhere((l) => l.p.id == p.id);
-      if (i >= 0) {
-        _cart[i].qty++;
+      if (v <= 0) {
+        if (i >= 0) _cart.removeAt(i);
+      } else if (i >= 0) {
+        _cart[i].qty = v;
       } else {
-        _cart.insert(0, _Line(p, 1));
+        _cart.add(_Line(p, v));
       }
     });
   }
 
-  Future<void> _pickShop() async {
+  void _add(Product p) => _setQty(p, _qtyOf(p) + 1);
+
+  /// Customer: walk-in (cash) or a shop khata.
+  Future<void> _pickCustomer() async {
     final shops = context.read<ShopController>();
     final list = shops.myActiveShops.where((s) => s.id != OrderController.walkInId).toList();
     var q = '';
-    final picked = await showModalBottomSheet<Shop>(
+    final picked = await showModalBottomSheet<Object>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -75,20 +94,43 @@ class _CounterSaleViewState extends State<CounterSaleView> {
               .where((s) => q.isEmpty || s.name.toLowerCase().contains(q) || s.khataNo.toLowerCase().contains(q))
               .toList();
           return SizedBox(
-            height: MediaQuery.of(c).size.height * 0.75,
+            height: MediaQuery.of(c).size.height * 0.8,
             child: Column(children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: SearchField(hint: 'Search shop / khata', onChanged: (v) => set(() => q = v.toLowerCase())),
+                child: TextField(
+                  controller: _name,
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.person_rounded),
+                    labelText: 'Walk-in customer name / phone (optional)',
+                    suffixIcon: IconButton(
+                      icon: const Icon(Icons.check_circle_rounded, color: AppColors.green),
+                      onPressed: () => Navigator.pop(c, 'walk-in'),
+                    ),
+                  ),
+                  onSubmitted: (_) => Navigator.pop(c, 'walk-in'),
+                ),
+              ),
+              ListTile(
+                leading: const CircleAvatar(child: Icon(Icons.payments_rounded)),
+                title: const Text('Walk-in customer (cash)', style: TextStyle(fontWeight: FontWeight.w600)),
+                trailing: _walkIn ? const Icon(Icons.check_rounded, color: AppColors.green) : null,
+                onTap: () => Navigator.pop(c, 'walk-in'),
+              ),
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                child: SearchField(hint: 'Or choose a shop khata', onChanged: (v) => set(() => q = v.toLowerCase())),
               ),
               Expanded(
                 child: ListView(children: [
-                  for (final s in f)
+                  for (final sh in f)
                     ListTile(
-                      title: Text(s.name),
-                      subtitle: Text('${s.khataNo} · ${shops.routeName(s.routeId)}'),
-                      trailing: Text(money(shops.outstanding(s.id)), style: const TextStyle(fontWeight: FontWeight.w600)),
-                      onTap: () => Navigator.pop(c, s),
+                      leading: const CircleAvatar(child: Icon(Icons.storefront_rounded)),
+                      title: Text(sh.name),
+                      subtitle: Text('${sh.khataNo} · ${shops.routeName(sh.routeId)}'),
+                      trailing: Text(money(shops.outstanding(sh.id)), style: const TextStyle(fontWeight: FontWeight.w600)),
+                      onTap: () => Navigator.pop(c, sh),
                     ),
                 ]),
               ),
@@ -97,7 +139,16 @@ class _CounterSaleViewState extends State<CounterSaleView> {
         },
       ),
     );
-    if (picked != null) setState(() => _shop = picked);
+    if (picked == null || !mounted) return;
+    setState(() {
+      if (picked is Shop) {
+        _walkIn = false;
+        _shop = picked;
+      } else {
+        _walkIn = true;
+        _shop = null;
+      }
+    });
   }
 
   Future<void> _editRate(_Line l) async {
@@ -109,13 +160,143 @@ class _CounterSaleViewState extends State<CounterSaleView> {
     setState(() => l.rate = r);
   }
 
+  /// Admin: add a product photo right from the catalog (syncs to all phones).
+  Future<void> _addPhoto(Product p) async {
+    final camera = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(title: Text('Photo for ${p.name}', style: const TextStyle(fontWeight: FontWeight.w700))),
+          ListTile(leading: const Icon(Icons.photo_camera_rounded), title: const Text('Camera'), onTap: () => Navigator.pop(c, true)),
+          ListTile(leading: const Icon(Icons.photo_library_rounded), title: const Text('Gallery'), onTap: () => Navigator.pop(c, false)),
+        ]),
+      ),
+    );
+    if (camera == null || !mounted) return;
+    try {
+      final id = await ImageService.instance.pick(camera: camera);
+      if (id == null || !mounted) return;
+      p.imageId = id;
+      final err = await context.read<InventoryController>().saveProduct(p);
+      if (mounted) handleResult(context, err, success: 'Photo saved');
+    } catch (_) {
+      if (mounted) showSnack(context, 'Could not get the picture', error: true);
+    }
+  }
+
+  void _showCart() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) => StatefulBuilder(builder: (c, set) {
+        final oc = context.read<OrderController>();
+        final items = _items(oc);
+        final total = items.fold(0.0, (s, i) => s + i.amount);
+        void upd(VoidCallback f) {
+          f();
+          set(() {});
+          setState(() {});
+        }
+
+        return SizedBox(
+          height: MediaQuery.of(c).size.height * 0.8,
+          child: Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
+              child: Row(children: [
+                Expanded(child: Text('Cart (${_cart.length})', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+                if (_cart.isNotEmpty)
+                  TextButton.icon(
+                    icon: const Icon(Icons.delete_sweep_rounded, color: AppColors.red),
+                    label: const Text('Clear', style: TextStyle(color: AppColors.red)),
+                    onPressed: () async {
+                      final ok = await confirmDialog(c, 'Clear cart', 'Remove all items?');
+                      if (ok) upd(_cart.clear);
+                    },
+                  ),
+              ]),
+            ),
+            Expanded(
+              child: _cart.isEmpty
+                  ? const EmptyState(icon: Icons.shopping_cart_outlined, text: 'Cart is empty')
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                      itemCount: _cart.length,
+                      separatorBuilder: (_, __) => const Divider(height: 16),
+                      itemBuilder: (_, i) {
+                        final l = _cart[i];
+                        final rate = l.rate ?? _defaultRate(l.p);
+                        final amt = oc.buildItem(l.p, l.qty, rate: rate).amount;
+                        return Row(children: [
+                          ProductThumb(imageId: l.p.imageId, name: l.p.name, size: 52),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(l.p.name, style: const TextStyle(fontWeight: FontWeight.w600), maxLines: 2, overflow: TextOverflow.ellipsis),
+                              const SizedBox(height: 2),
+                              InkWell(
+                                onTap: () async {
+                                  await _editRate(l);
+                                  set(() {});
+                                },
+                                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                  Text('@ ${num2(rate)}',
+                                      style: TextStyle(fontSize: 13, color: l.rate != null ? AppColors.amber : AppColors.muted)),
+                                  const SizedBox(width: 4),
+                                  const Icon(Icons.edit_rounded, size: 14, color: AppColors.muted),
+                                ]),
+                              ),
+                              Text(money(amt), style: const TextStyle(fontWeight: FontWeight.w700)),
+                            ]),
+                          ),
+                          QtyStepper(value: l.qty, onChanged: (v) => upd(() => _setQty(l.p, v))),
+                        ]);
+                      },
+                    ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+                child: Row(children: [
+                  Expanded(
+                    child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const Text('Total', style: TextStyle(fontSize: 12, color: AppColors.muted)),
+                      FittedBox(
+                          child: Text(money(total), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.navy))),
+                    ]),
+                  ),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 14)),
+                    icon: const Icon(Icons.payments_rounded),
+                    label: const Text('Pay'),
+                    onPressed: items.isEmpty
+                        ? null
+                        : () {
+                            Navigator.pop(c);
+                            _checkout(total);
+                          },
+                  ),
+                ]),
+              ),
+            ),
+          ]),
+        );
+      }),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final inv = context.watch<InventoryController>();
     final oc = context.watch<OrderController>();
     final shops = context.watch<ShopController>();
+    final canPhoto = context.watch<AuthController>().can(Scr.products, PermAction.edit);
     final items = _items(oc);
     final total = items.fold(0.0, (s, i) => s + i.amount);
+    final pieces = _cart.fold(0, (s, l) => s + l.qty);
     final all = inv.myProducts;
     final cats = <String>{for (final p in all) if (p.category.trim().isNotEmpty) p.category.trim()}.toList()..sort();
     final results = all
@@ -128,65 +309,60 @@ class _CounterSaleViewState extends State<CounterSaleView> {
         return sa != sb ? sa - sb : a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
 
+    final customer = _walkIn
+        ? (_name.text.trim().isEmpty ? 'Walk-in customer' : _name.text.trim())
+        : (_shop?.name ?? 'Choose shop');
+    final customerSub = _walkIn
+        ? 'Cash sale · tap to change'
+        : 'Khata ${money(shops.outstanding(_shop!.id))}${_shop!.creditLimit > 0 ? ' · limit ${money(_shop!.creditLimit)}' : ''}';
+
     return ShellPage(
       title: 'Counter Sale',
       actions: [
         IconButton(
-          tooltip: 'Today\'s counter sales',
+          tooltip: 'Counter sales history',
           icon: const Icon(Icons.history_rounded),
           onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CounterSalesHistoryView())),
         ),
       ],
       body: Column(children: [
-        Expanded(
-          child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 16), children: [
-            AppCard(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment(value: true, icon: Icon(Icons.person_rounded), label: Text('Walk-in (cash)')),
-                    ButtonSegment(value: false, icon: Icon(Icons.storefront_rounded), label: Text('Shop khata')),
-                  ],
-                  selected: {_walkIn},
-                  onSelectionChanged: (v) => setState(() => _walkIn = v.first),
-                ),
-                const Gap(10),
-                if (_walkIn)
-                  TextField(
-                    controller: _name,
-                    decoration: const InputDecoration(labelText: 'Customer name / phone (optional)', isDense: true),
-                  )
-                else
-                  InkWell(
-                    onTap: _pickShop,
-                    borderRadius: BorderRadius.circular(12),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Row(children: [
-                        const Icon(Icons.storefront_rounded, color: AppColors.navy),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _shop == null
-                              ? const Text('Tap to choose shop', style: TextStyle(color: AppColors.muted))
-                              : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                  Text(_shop!.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                                  Text(
-                                      'Khata ${money(shops.outstanding(_shop!.id))}'
-                                      '${_shop!.creditLimit > 0 ? ' · limit ${money(_shop!.creditLimit)}' : ''}',
-                                      style: const TextStyle(fontSize: 12, color: AppColors.muted)),
-                                ]),
-                        ),
-                        const Icon(Icons.chevron_right_rounded),
+        // ---------- fixed top: customer, search, categories ----------
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+          child: Column(children: [
+            Material(
+              color: Theme.of(context).cardTheme.color ?? Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: _pickCustomer,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  child: Row(children: [
+                    CircleAvatar(
+                      radius: 18,
+                      backgroundColor: (_walkIn ? AppColors.green : AppColors.navy).withValues(alpha: 0.12),
+                      child: Icon(_walkIn ? Icons.person_rounded : Icons.storefront_rounded,
+                          color: _walkIn ? AppColors.green : AppColors.navy, size: 20),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(customer, style: const TextStyle(fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
+                        Text(customerSub, style: const TextStyle(fontSize: 12, color: AppColors.muted), overflow: TextOverflow.ellipsis),
                       ]),
                     ),
-                  ),
-              ]),
+                    const Icon(Icons.swap_horiz_rounded, color: AppColors.muted),
+                  ]),
+                ),
+              ),
             ),
-            const Gap(),
+            const SizedBox(height: 8),
             TextField(
               controller: _search,
               onChanged: (v) => setState(() => _q = v.trim().toLowerCase()),
               decoration: InputDecoration(
+                isDense: true,
                 prefixIcon: const Icon(Icons.search_rounded),
                 hintText: 'Search product',
                 suffixIcon: _q.isEmpty
@@ -200,54 +376,13 @@ class _CounterSaleViewState extends State<CounterSaleView> {
                       ),
               ),
             ),
-            if (_cart.isNotEmpty) ...[
-              SectionTitle('Cart (${_cart.length})',
-                  trailing: TextButton(onPressed: () => setState(_cart.clear), child: const Text('Clear'))),
-              for (final l in _cart)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: AppCard(
-                    padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-                    child: Row(children: [
-                      ProductThumb(imageId: l.p.imageId, name: l.p.name, size: 44),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(l.p.name, style: const TextStyle(fontWeight: FontWeight.w600), maxLines: 2, overflow: TextOverflow.ellipsis),
-                          InkWell(
-                            onTap: () => _editRate(l),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 2),
-                              child: Text(
-                                '@ ${num2(l.rate ?? _defaultRate(l.p))} ✎ · ${money(oc.buildItem(l.p, l.qty, rate: l.rate ?? _defaultRate(l.p)).amount)}',
-                                style: TextStyle(fontSize: 12, color: l.rate != null ? AppColors.amber : AppColors.muted),
-                              ),
-                            ),
-                          ),
-                        ]),
-                      ),
-                      QtyStepper(
-                        value: l.qty,
-                        onChanged: (v) => setState(() {
-                          if (v <= 0) {
-                            _cart.remove(l);
-                          } else {
-                            l.qty = v;
-                          }
-                        }),
-                      ),
-                    ]),
-                  ),
-                ),
-            ],
-            if (cats.length > 1) ...[
-              const Gap(8),
+            if (cats.length > 1)
               SizedBox(
-                height: 42,
-                child: ListView(scrollDirection: Axis.horizontal, children: [
+                height: 46,
+                child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.only(top: 6), children: [
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(label: const Text('All'), selected: _cat == null, onSelected: (_) => setState(() => _cat = null)),
+                    child: ChoiceChip(label: Text('All (${all.length})'), selected: _cat == null, onSelected: (_) => setState(() => _cat = null)),
                   ),
                   for (final c in cats)
                     Padding(
@@ -256,61 +391,75 @@ class _CounterSaleViewState extends State<CounterSaleView> {
                     ),
                 ]),
               ),
-            ],
-            SectionTitle('Products (${results.length})'),
-            if (all.isEmpty)
-              const EmptyState(icon: Icons.inventory_2_outlined, text: 'No products yet – add them in Products')
-            else if (results.isEmpty)
-              const Padding(padding: EdgeInsets.all(12), child: Text('No product found', style: TextStyle(color: AppColors.muted)))
-            else
-              for (final p in results)
-                Builder(builder: (_) {
-                  final stock = inv.warehouseQty(p.id);
-                  final inCart = _cart.where((l) => l.p.id == p.id).fold(0, (s, l) => s + l.qty);
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Opacity(
-                      opacity: stock > 0 ? 1 : 0.45,
-                      child: AppCard(
-                        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                        onTap: stock > 0 ? () => _add(p) : () => showSnack(context, '${p.name}: no stock in warehouse', error: true),
-                        child: Row(children: [
-                          ProductThumb(imageId: p.imageId, name: p.name, size: 44),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600), maxLines: 2, overflow: TextOverflow.ellipsis),
-                              Text(stock > 0 ? 'Stock ${p.packLabel(stock)}' : 'Out of stock',
-                                  style: TextStyle(fontSize: 12, color: stock > 0 ? AppColors.muted : AppColors.red)),
-                            ]),
-                          ),
-                          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                            Text(money(_defaultRate(p)), style: const TextStyle(fontWeight: FontWeight.w700)),
-                            if (inCart > 0) StatusChip('$inCart in cart', color: AppColors.green),
-                          ]),
-                          const SizedBox(width: 6),
-                          Icon(Icons.add_circle_rounded, color: stock > 0 ? AppColors.green : AppColors.muted),
-                        ]),
-                      ),
-                    ),
-                  );
-                }),
+            const SizedBox(height: 6),
           ]),
         ),
+        // ---------- product cards ----------
+        Expanded(
+          child: all.isEmpty
+              ? const EmptyState(icon: Icons.inventory_2_outlined, text: 'No products yet – add them in Products')
+              : results.isEmpty
+                  ? const EmptyState(icon: Icons.search_off_rounded, text: 'No product found')
+                  : GridView.builder(
+                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                        maxCrossAxisExtent: 210,
+                        mainAxisSpacing: 10,
+                        crossAxisSpacing: 10,
+                        childAspectRatio: 0.66,
+                      ),
+                      itemCount: results.length,
+                      itemBuilder: (_, i) {
+                        final p = results[i];
+                        return _ProductCard(
+                          product: p,
+                          stock: inv.warehouseQty(p.id),
+                          qty: _qtyOf(p),
+                          rate: _cart.where((l) => l.p.id == p.id).map((l) => l.rate).firstOrNull ?? _defaultRate(p),
+                          onAdd: () => _add(p),
+                          onQty: (v) => _setQty(p, v),
+                          onPhoto: canPhoto && p.imageId.isEmpty ? () => _addPhoto(p) : null,
+                        );
+                      },
+                    ),
+        ),
+        // ---------- bottom bar ----------
         SafeArea(
           top: false,
           child: Container(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-            decoration: BoxDecoration(color: Colors.white, boxShadow: [
-              BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 12, offset: const Offset(0, -2)),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            decoration: BoxDecoration(color: Theme.of(context).cardTheme.color ?? Colors.white, boxShadow: [
+              BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 12, offset: const Offset(0, -2)),
             ]),
             child: Row(children: [
               Expanded(
-                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('${items.length} items', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
-                  FittedBox(child: Text(money(total), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.navy))),
-                ]),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: _cart.isEmpty ? null : _showCart,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+                    child: Row(children: [
+                      Badge(
+                        isLabelVisible: _cart.isNotEmpty,
+                        label: Text('${_cart.length}'),
+                        child: const Icon(Icons.shopping_cart_rounded, color: AppColors.navy, size: 28),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(_cart.isEmpty ? 'Tap a product to add' : '${_cart.length} items · $pieces pcs · view cart',
+                              style: const TextStyle(fontSize: 12, color: AppColors.muted), overflow: TextOverflow.ellipsis),
+                          FittedBox(
+                            child: Text(money(total),
+                                style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                          ),
+                        ]),
+                      ),
+                    ]),
+                  ),
+                ),
               ),
+              const SizedBox(width: 8),
               FilledButton.icon(
                 style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14)),
                 icon: const Icon(Icons.payments_rounded),
@@ -451,6 +600,143 @@ class _CounterSaleViewState extends State<CounterSaleView> {
       ),
     );
   }
+}
+
+/// Catalog card: big photo, stock badge, name, rate, add / qty stepper.
+class _ProductCard extends StatelessWidget {
+  final Product product;
+  final int stock;
+  final int qty;
+  final double rate;
+  final VoidCallback onAdd;
+  final ValueChanged<int> onQty;
+  final VoidCallback? onPhoto;
+  const _ProductCard({
+    required this.product,
+    required this.stock,
+    required this.qty,
+    required this.rate,
+    required this.onAdd,
+    required this.onQty,
+    this.onPhoto,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = product;
+    final out = stock <= 0;
+    final inCart = qty > 0;
+    final card = Theme.of(context).cardTheme.color ?? Colors.white;
+    return Opacity(
+      opacity: out ? 0.5 : 1,
+      child: Material(
+        color: card,
+        elevation: inCart ? 3 : 0.6,
+        shadowColor: Colors.black26,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: inCart ? AppColors.green : Colors.transparent, width: 1.6),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: out ? () => showSnack(context, '${p.name}: no stock in warehouse', error: true) : onAdd,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(
+              child: Stack(fit: StackFit.expand, children: [
+                ProductPhoto(imageId: p.imageId, name: p.name),
+                Positioned(
+                  left: 6,
+                  top: 6,
+                  child: _pill(out ? 'Out of stock' : p.packLabel(stock), out ? AppColors.red : Colors.black54),
+                ),
+                if (inCart)
+                  Positioned(
+                    right: 6,
+                    top: 6,
+                    child: CircleAvatar(
+                      radius: 14,
+                      backgroundColor: AppColors.green,
+                      child: Text('$qty', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+                    ),
+                  ),
+                if (onPhoto != null)
+                  Positioned(
+                    right: 4,
+                    bottom: 4,
+                    child: Material(
+                      color: Colors.white,
+                      shape: const CircleBorder(),
+                      elevation: 2,
+                      child: IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: 'Add photo',
+                        icon: const Icon(Icons.add_a_photo_rounded, size: 18, color: AppColors.navy),
+                        onPressed: onPhoto,
+                      ),
+                    ),
+                  ),
+              ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SizedBox(
+                  height: 34,
+                  child: Text(p.name,
+                      maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, height: 1.25)),
+                ),
+                const SizedBox(height: 4),
+                SizedBox(
+                  height: 34,
+                  child: inCart
+                      ? Row(children: [
+                          _round(Icons.remove_rounded, () => onQty(qty - 1)),
+                          Expanded(
+                            child: InkWell(
+                              onTap: () async {
+                                final v = await promptText(context, 'Quantity (pieces) – ${p.name}', initial: '$qty', number: true);
+                                if (v != null) onQty(int.tryParse(v.trim()) ?? qty);
+                              },
+                              child: Center(child: Text('$qty', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+                            ),
+                          ),
+                          _round(Icons.add_rounded, () => onQty(qty + 1)),
+                        ])
+                      : Row(children: [
+                          Expanded(
+                            child: FittedBox(
+                              alignment: Alignment.centerLeft,
+                              fit: BoxFit.scaleDown,
+                              child: Text(money(rate),
+                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.navy)),
+                            ),
+                          ),
+                          Icon(Icons.add_circle_rounded, color: out ? AppColors.muted : AppColors.green, size: 28),
+                        ]),
+                ),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _pill(String t, Color c) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(20)),
+        child: Text(t, style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600)),
+      );
+
+  Widget _round(IconData i, VoidCallback f) => Material(
+        color: AppColors.blue.withValues(alpha: 0.12),
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: f,
+          child: Padding(padding: const EdgeInsets.all(6), child: Icon(i, size: 20, color: AppColors.blue)),
+        ),
+      );
 }
 
 /// Counter sales of a day, with reprint.

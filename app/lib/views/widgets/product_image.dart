@@ -37,3 +37,34 @@ class ProductThumb extends StatelessWidget {
     );
   }
 }
+
+/// Product photo that fills its parent (catalog cards); soft placeholder when none.
+class ProductPhoto extends StatelessWidget {
+  final String imageId;
+  final String name;
+  const ProductPhoto({super.key, required this.imageId, required this.name});
+
+  Widget _placeholder() => Container(
+        alignment: Alignment.center,
+        decoration: BoxDecoration(gradient: AppColors.soft(AppColors.navy)),
+        child: Text(name.isEmpty ? '?' : name.trim()[0].toUpperCase(),
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 40)),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    if (imageId.isEmpty) return _placeholder();
+    return FutureBuilder<File?>(
+      future: ImageService.instance.file(imageId),
+      builder: (_, snap) {
+        final f = snap.data;
+        if (f == null) {
+          return snap.connectionState == ConnectionState.done
+              ? _placeholder()
+              : Container(color: AppColors.navy.withValues(alpha: 0.06), child: const Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))));
+        }
+        return Image.file(f, fit: BoxFit.cover, cacheWidth: 400, errorBuilder: (_, __, ___) => _placeholder());
+      },
+    );
+  }
+}
