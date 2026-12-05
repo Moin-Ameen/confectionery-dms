@@ -65,13 +65,7 @@ class _SalesmanReportViewState extends State<SalesmanReportView> {
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
         DayBar(day: _day, onChanged: (d) => setState(() => _day = d)),
         const Gap(),
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-          childAspectRatio: 1.7,
+        CardGrid(
           children: [
             StatCard(title: 'Sale', value: money(t((r) => r.sale)), icon: Icons.trending_up_rounded, color: AppColors.navy),
             StatCard(title: 'Recovery', value: money(t((r) => r.recovery)), icon: Icons.payments_rounded, color: AppColors.green),

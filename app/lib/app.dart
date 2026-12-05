@@ -24,6 +24,14 @@ class DistributionApp extends StatelessWidget {
         theme: AppTheme.light(),
         darkTheme: AppTheme.dark(),
         themeMode: mode,
+        // Phones with a very large system font broke card layouts – keep text readable but bounded.
+        builder: (context, child) {
+          final mq = MediaQuery.of(context);
+          return MediaQuery(
+            data: mq.copyWith(textScaler: mq.textScaler.clamp(minScaleFactor: 0.9, maxScaleFactor: 1.1)),
+            child: child ?? const SizedBox(),
+          );
+        },
         home: Consumer<AuthController>(
           builder: (_, auth, __) => AnimatedSwitcher(
             duration: const Duration(milliseconds: 450),

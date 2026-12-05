@@ -170,7 +170,7 @@ class StatCard extends StatelessWidget {
             child: Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
           ),
           const SizedBox(height: 2),
-          Text(title, style: const TextStyle(fontSize: 12, color: AppColors.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(title, style: const TextStyle(fontSize: 12, color: AppColors.muted), maxLines: 2, overflow: TextOverflow.ellipsis),
         ],
       ),
     );
@@ -521,4 +521,28 @@ class Gap extends StatelessWidget {
   const Gap([this.h = 12, Key? key]) : super(key: key);
   @override
   Widget build(BuildContext context) => SizedBox(height: h, width: h);
+}
+
+/// Grid whose rows grow with their content (no fixed aspect ratio → text never spills out of cards).
+class CardGrid extends StatelessWidget {
+  final List<Widget> children;
+  final int columns;
+  final double spacing;
+  const CardGrid({super.key, required this.children, this.columns = 2, this.spacing = 12});
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <Widget>[];
+    for (var i = 0; i < children.length; i += columns) {
+      final cells = <Widget>[];
+      for (var j = 0; j < columns; j++) {
+        if (j > 0) cells.add(SizedBox(width: spacing));
+        final k = i + j;
+        cells.add(Expanded(child: k < children.length ? children[k] : const SizedBox()));
+      }
+      if (rows.isNotEmpty) rows.add(SizedBox(height: spacing));
+      rows.add(IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: cells)));
+    }
+    return Column(mainAxisSize: MainAxisSize.min, children: rows);
+  }
 }

@@ -96,13 +96,7 @@ class DashboardView extends StatelessWidget {
             sliver: SliverList.list(children: [
               if (!isField) ...[
                 const SectionTitle('Business overview'),
-                GridView.count(
-                  crossAxisCount: 2,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: 12,
-                  crossAxisSpacing: 12,
-                  childAspectRatio: 1.55,
+                CardGrid(
                   children: [
                     StatCard(
                         title: 'Stock value',
@@ -230,7 +224,7 @@ class _SyncPill extends StatelessWidget {
         : sync.syncing
             ? 'Syncing...'
             : sync.online
-                ? (sync.pendingChanges == 0 ? 'All synced' : '${sync.pendingChanges} to sync')
+                ? (sync.pendingChanges == 0 ? 'Synced' : '${sync.pendingChanges} to sync')
                 : 'Offline · ${sync.pendingChanges}';
     return InkWell(
       borderRadius: BorderRadius.circular(20),
@@ -380,13 +374,9 @@ class _QuickActions extends StatelessWidget {
       (Scr.cashbook, Icons.menu_book_rounded, AppColors.purple),
     ].where((e) => auth.can(e.$1)).take(8).toList();
 
-    return GridView.count(
-      crossAxisCount: 4,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 10,
-      crossAxisSpacing: 10,
-      childAspectRatio: 0.82,
+    return CardGrid(
+      columns: 4,
+      spacing: 8,
       children: [
         for (var i = 0; i < items.length; i++)
           InkWell(
@@ -401,7 +391,7 @@ class _QuickActions extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(Scr.titles[items[i].$1]!.split(' ').first,
-                  textAlign: TextAlign.center, style: const TextStyle(fontSize: 11), maxLines: 1),
+                  textAlign: TextAlign.center, style: const TextStyle(fontSize: 11), maxLines: 1, overflow: TextOverflow.ellipsis),
             ]),
           ).entrance(i),
       ],

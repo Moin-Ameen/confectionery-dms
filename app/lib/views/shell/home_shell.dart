@@ -85,6 +85,7 @@ class _HomeShellState extends State<HomeShell> {
                 ? null
                 : NavigationBar(
                     height: 68,
+                    labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
                     selectedIndex: navIndex < 0 ? quick.length : navIndex,
                     indicatorColor: AppColors.blue.withValues(alpha: 0.22),
                     onDestinationSelected: (i) {
@@ -109,7 +110,11 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  String _short(String t) => t.split(' ').first.replaceAll('&', '').trim();
+  String _short(String t) {
+    final w = t.split(' ').first.replaceAll('&', '').trim();
+    const map = {'Outstanding': 'Dues', 'Dashboard': 'Home', 'Recovery': 'Recovery', 'Counter': 'POS'};
+    return map[w] ?? (w.length > 9 ? w.substring(0, 9) : w);
+  }
 }
 
 class _Drawer extends StatelessWidget {

@@ -431,7 +431,7 @@ class _CounterSaleViewState extends State<CounterSaleView> {
                         maxCrossAxisExtent: 210,
                         mainAxisSpacing: 10,
                         crossAxisSpacing: 10,
-                        childAspectRatio: 0.66,
+                        childAspectRatio: 0.63,
                       ),
                       itemCount: results.length,
                       itemBuilder: (_, i) {
@@ -710,7 +710,7 @@ class _ProductCard extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 SizedBox(
-                  height: 34,
+                  height: 38,
                   child: Text(p.name,
                       maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, height: 1.25)),
                 ),
