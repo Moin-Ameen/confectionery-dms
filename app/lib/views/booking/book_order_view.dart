@@ -151,6 +151,143 @@ class _BookOrderViewState extends State<BookOrderView> {
     }
   }
 
+  String? _cat;
+
+  void _setQty(Product p, int v) => setState(() {
+        if (v <= 0) {
+          _cart.remove(p.id);
+          _rates.remove(p.id);
+        } else {
+          _cart[p.id] = v;
+        }
+      });
+
+  /// Order list sheet: items, rate edit, remove, notes.
+  void _showCart(OrderController oc, InventoryController inv, ShopController shops) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) => StatefulBuilder(builder: (c, set) {
+        final items = _items(oc, inv);
+        final total = items.fold(0.0, (s, i) => s + i.amount);
+        void upd(VoidCallback f) {
+          setState(f);
+          set(() {});
+        }
+
+        return Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.of(c).viewInsets.bottom),
+          child: SizedBox(
+            height: MediaQuery.of(c).size.height * 0.8,
+            child: Column(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
+                child: Row(children: [
+                  Expanded(
+                    child: Text('Order List · ${items.length} items', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                  ),
+                  if (items.isNotEmpty)
+                    TextButton.icon(
+                      icon: const Icon(Icons.delete_sweep_rounded, color: AppColors.red),
+                      label: const Text('Clear', style: TextStyle(color: AppColors.red)),
+                      onPressed: () async {
+                        final ok = await confirmDialog(c, 'Clear order', 'Remove all items?');
+                        if (ok) {
+                          upd(() {
+                            _cart.clear();
+                            _rates.clear();
+                          });
+                        }
+                      },
+                    ),
+                ]),
+              ),
+              Expanded(
+                child: items.isEmpty
+                    ? const EmptyState(icon: Icons.shopping_cart_outlined, text: 'No items yet')
+                    : ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                        itemCount: items.length,
+                        separatorBuilder: (_, __) => const Divider(height: 16),
+                        itemBuilder: (_, idx) {
+                          final i = items[idx];
+                          final p = inv.product(i.productId)!;
+                          return Row(children: [
+                            ProductThumb(imageId: p.imageId, name: p.name, size: 52),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600), maxLines: 2, overflow: TextOverflow.ellipsis),
+                                const SizedBox(height: 2),
+                                InkWell(
+                                  onTap: () async {
+                                    await _editRate(p, oc);
+                                    set(() {});
+                                  },
+                                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                    Text('${p.packLabel(i.qty)}${i.freeQty > 0 ? ' + ${i.freeQty} free' : ''} @ ${num2(i.rate)}',
+                                        style: TextStyle(fontSize: 12, color: i.rateChanged ? AppColors.purple : AppColors.muted)),
+                                    const SizedBox(width: 4),
+                                    const Icon(Icons.edit_rounded, size: 13, color: AppColors.muted),
+                                  ]),
+                                ),
+                                Text(money(i.amount), style: const TextStyle(fontWeight: FontWeight.w700)),
+                              ]),
+                            ),
+                            QtyStepper(value: _cart[p.id] ?? 0, step: _step(p), onChanged: (v) => upd(() => _setQtyRaw(p, v))),
+                          ]);
+                        },
+                      ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                child: TextField(
+                  controller: _notes,
+                  decoration: const InputDecoration(hintText: 'Notes (optional)', isDense: true, prefixIcon: Icon(Icons.notes_rounded)),
+                ),
+              ),
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+                  child: Row(children: [
+                    Expanded(
+                      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Text('Total', style: TextStyle(fontSize: 12, color: AppColors.muted)),
+                        FittedBox(child: Text(money(total), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.navy))),
+                      ]),
+                    ),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14)),
+                      icon: const Icon(Icons.send_rounded),
+                      label: Text(widget.editOrder != null ? 'Update' : 'Book order'),
+                      onPressed: items.isEmpty || _saving
+                          ? null
+                          : () {
+                              Navigator.pop(c);
+                              _submit(oc, inv, shops);
+                            },
+                    ),
+                  ]),
+                ),
+              ),
+            ]),
+          ),
+        );
+      }),
+    );
+  }
+
+  void _setQtyRaw(Product p, int v) {
+    if (v <= 0) {
+      _cart.remove(p.id);
+      _rates.remove(p.id);
+    } else {
+      _cart[p.id] = v;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final inv = context.watch<InventoryController>();
@@ -160,17 +297,26 @@ class _BookOrderViewState extends State<BookOrderView> {
     final items = _items(oc, inv);
     final total = items.fold(0.0, (s, i) => s + i.amount);
     final cc = shop == null ? null : shops.creditCheck(shop.id, total);
-    final products = inv.myProducts
-        .where((p) => (_q.isEmpty || p.name.toLowerCase().contains(_q)) && (!_onlySelected || (_cart[p.id] ?? 0) > 0))
-        .toList();
+    final all = inv.myProducts;
+    final cats = <String>{for (final p in all) if (p.category.trim().isNotEmpty) p.category.trim()}.toList()..sort();
+    final products = all
+        .where((p) =>
+            (_q.isEmpty || p.name.toLowerCase().contains(_q) || p.category.toLowerCase().contains(_q)) &&
+            (_cat == null || p.category.trim() == _cat) &&
+            (!_onlySelected || (_cart[p.id] ?? 0) > 0))
+        .toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final pieces = items.fold(0, (s, i) => s + i.qty + i.freeQty);
 
     return ShellPage(
       title: widget.editOrder != null ? 'Edit Order #${widget.editOrder!.no}' : 'Book Order',
       body: Column(children: [
-        Expanded(
-          child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 16), children: [
-            // ---- Shop card ----
+        // ---------- fixed top: shop, search + unit, categories ----------
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+          child: Column(children: [
             AppCard(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
               onTap: widget.editOrder != null ? null : () => _pickShop(shops),
               gradient: shop == null ? null : AppColors.primaryGradient,
               child: (shop == null || cc == null)
@@ -182,50 +328,42 @@ class _BookOrderViewState extends State<BookOrderView> {
                     ])
                   : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Row(children: [
-                        const Icon(Icons.storefront_rounded, color: Colors.white),
-                        const SizedBox(width: 10),
+                        const Icon(Icons.storefront_rounded, color: Colors.white, size: 20),
+                        const SizedBox(width: 8),
                         Expanded(
-                          child: Text(shop.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 16)),
-                        ),
-                        if (widget.editOrder == null) const Icon(Icons.swap_horiz_rounded, color: Colors.white70),
-                      ]),
-                      const Gap(8),
-                      Row(children: [
-                        Expanded(
-                          child: Text('Khata ${shop.khataNo} · ${shops.routeName(shop.routeId)}',
-                              style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                          child: Text(shop.name,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15)),
                         ),
                         InkWell(
                           borderRadius: BorderRadius.circular(10),
                           onTap: () => showShopCreditHistory(context, shop.id),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(10)),
                             child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                              Icon(Icons.history_rounded, color: Colors.white, size: 15),
+                              Icon(Icons.history_rounded, color: Colors.white, size: 14),
                               SizedBox(width: 4),
-                              Text('Credit history', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+                              Text('History', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
                             ]),
                           ),
                         ),
+                        if (widget.editOrder == null) ...[
+                          const SizedBox(width: 6),
+                          const Icon(Icons.swap_horiz_rounded, color: Colors.white70, size: 20),
+                        ],
                       ]),
-                      const Gap(10),
+                      const Gap(8),
                       Row(children: [
                         _mini('Outstanding', money(cc.outstanding)),
                         _mini('Limit', cc.hasLimit ? money(cc.limit) : 'None'),
                         _mini('After order', money(cc.afterOrder)),
                       ]),
                       if (cc.exceeds || cc.nearLimit) ...[
-                        const Gap(10),
+                        const Gap(8),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: (cc.exceeds ? AppColors.red : AppColors.amber),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(color: cc.exceeds ? AppColors.red : AppColors.amber, borderRadius: BorderRadius.circular(10)),
                           child: Text(
                             cc.exceeds ? 'Credit limit will be crossed – needs admin override' : 'Near credit limit',
                             style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
@@ -234,11 +372,7 @@ class _BookOrderViewState extends State<BookOrderView> {
                       ],
                     ]),
             ),
-            if (items.isNotEmpty) ...[
-              const Gap(),
-              _orderList(items, inv),
-            ],
-            const Gap(),
+            const SizedBox(height: 8),
             Row(children: [
               Expanded(child: SearchField(hint: 'Search product', onChanged: (v) => setState(() => _q = v.toLowerCase()))),
               const SizedBox(width: 8),
@@ -254,63 +388,113 @@ class _BookOrderViewState extends State<BookOrderView> {
                 onSelectionChanged: (s) => setState(() => _unit = s.first),
               ),
             ]),
-            if (items.isNotEmpty) ...[
-              const Gap(8),
-              Row(children: [
-                FilterChip(
-                  label: Text('Selected only (${items.length})'),
-                  selected: _onlySelected,
-                  onSelected: (v) => setState(() => _onlySelected = v),
+            SizedBox(
+              height: 46,
+              child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.only(top: 6), children: [
+                if (items.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: FilterChip(
+                      avatar: const Icon(Icons.shopping_cart_rounded, size: 16),
+                      label: Text('Selected (${items.length})'),
+                      selected: _onlySelected,
+                      onSelected: (v) => setState(() => _onlySelected = v),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(label: Text('All (${all.length})'), selected: _cat == null, onSelected: (_) => setState(() => _cat = null)),
                 ),
+                for (final c in cats)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(label: Text(c), selected: _cat == c, onSelected: (_) => setState(() => _cat = c)),
+                  ),
               ]),
-            ],
-            const Gap(),
-            if (products.isEmpty) const EmptyState(text: 'No products'),
-            for (var i = 0; i < products.length; i++)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _productRow(products[i], inv, oc, shops).entrance(i),
-              ),
+            ),
+            const SizedBox(height: 6),
           ]),
         ),
-        // ---- Bottom cart bar ----
-        AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        // ---------- product cards ----------
+        Expanded(
+          child: products.isEmpty
+              ? EmptyState(icon: Icons.inventory_2_outlined, text: all.isEmpty ? 'No products assigned to you – ask admin' : 'No product found')
+              : GridView.builder(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 210,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                    childAspectRatio: 0.6,
+                  ),
+                  itemCount: products.length,
+                  itemBuilder: (_, i) {
+                    final p = products[i];
+                    final q = _cart[p.id] ?? 0;
+                    return _BookCard(
+                      product: p,
+                      stock: inv.warehouseQty(p.id),
+                      qty: q,
+                      step: _step(p),
+                      rate: _rates[p.id] ?? p.tp,
+                      rateChanged: _rates.containsKey(p.id),
+                      amount: q > 0 ? oc.buildItem(p, q, rate: _rates[p.id]).amount : 0,
+                      hasScheme: shops.schemes.any((s) => s.active && (s.productId.isEmpty || s.productId == p.id)),
+                      onQty: (v) => _setQty(p, v),
+                      onRate: () => _editRate(p, oc),
+                    );
+                  },
+                ),
+        ),
+        // ---------- bottom bar ----------
+        Container(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
           decoration: BoxDecoration(
             color: Theme.of(context).cardTheme.color,
             boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 18, offset: const Offset(0, -4))],
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
           ),
           child: SafeArea(
             top: false,
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              if (items.isNotEmpty)
-                TextField(
-                  controller: _notes,
-                  decoration: const InputDecoration(hintText: 'Notes (optional)', isDense: true, prefixIcon: Icon(Icons.notes_rounded)),
+            child: Row(children: [
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: items.isEmpty ? null : () => _showCart(oc, inv, shops),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Row(children: [
+                      Badge(
+                        isLabelVisible: items.isNotEmpty,
+                        label: Text('${items.length}'),
+                        child: const Icon(Icons.shopping_cart_rounded, color: AppColors.navy, size: 28),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                          Text(items.isEmpty ? 'Tap a product to add' : '${items.length} items · $pieces pcs · view list',
+                              style: const TextStyle(color: AppColors.muted, fontSize: 12), overflow: TextOverflow.ellipsis),
+                          TweenAnimationBuilder<double>(
+                            tween: Tween(end: total),
+                            duration: const Duration(milliseconds: 350),
+                            builder: (_, v, __) => FittedBox(
+                              child: Text(money(v), style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                            ),
+                          ),
+                        ]),
+                      ),
+                    ]),
+                  ),
                 ),
-              if (items.isNotEmpty) const Gap(10),
-              Row(children: [
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                    Text('${items.length} items · ${items.fold(0, (s, i) => s + i.qty + i.freeQty)} pcs',
-                        style: const TextStyle(color: AppColors.muted, fontSize: 12)),
-                    TweenAnimationBuilder<double>(
-                      tween: Tween(end: total),
-                      duration: const Duration(milliseconds: 350),
-                      builder: (_, v, __) => Text(money(v), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-                    ),
-                  ]),
-                ),
-                FilledButton.icon(
-                  onPressed: _saving ? null : () => _submit(oc, inv, shops),
-                  icon: _saving
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                      : const Icon(Icons.send_rounded),
-                  label: Text(widget.editOrder != null ? 'Update' : 'Book order'),
-                ),
-              ]),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14)),
+                onPressed: _saving || items.isEmpty ? null : () => _submit(oc, inv, shops),
+                icon: _saving
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Icon(Icons.send_rounded),
+                label: Text(widget.editOrder != null ? 'Update' : 'Book'),
+              ),
             ]),
           ),
         ),
@@ -325,54 +509,6 @@ class _BookOrderViewState extends State<BookOrderView> {
         ]),
       );
 
-  /// Selected items like a cart: name, qty, rate, amount, remove.
-  Widget _orderList(List<OrderItem> items, InventoryController inv) {
-    final total = items.fold(0.0, (s, i) => s + i.amount);
-    return AppCard(
-      padding: const EdgeInsets.fromLTRB(14, 12, 6, 8),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          const Icon(Icons.shopping_cart_rounded, size: 18, color: AppColors.navy),
-          const SizedBox(width: 6),
-          Expanded(child: Text('Order List · ${items.length} items', style: const TextStyle(fontWeight: FontWeight.w700))),
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: Text(money(total), style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.green)),
-          ),
-        ]),
-        const Divider(height: 16),
-        for (final i in items)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 3),
-            child: Row(children: [
-              ProductThumb(imageId: inv.product(i.productId)?.imageId ?? '', name: inv.productName(i.productId), size: 34),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(inv.productName(i.productId), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                  Text(
-                    '${inv.product(i.productId)?.packLabel(i.qty) ?? '${i.qty} pcs'}'
-                    '${i.freeQty > 0 ? ' + ${i.freeQty} free' : ''} @ ${num2(i.rate)}'
-                    '${i.discountPct > 0 ? ' · ${num2(i.discountPct)}% off' : ''}',
-                    style: TextStyle(fontSize: 11, color: i.rateChanged ? AppColors.purple : AppColors.muted),
-                  ),
-                ]),
-              ),
-              Text(num0(i.amount), style: const TextStyle(fontWeight: FontWeight.w700)),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: 'Remove',
-                icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.red),
-                onPressed: () => setState(() {
-                  _cart.remove(i.productId);
-                  _rates.remove(i.productId);
-                }),
-              ),
-            ]),
-          ),
-      ]),
-    ).entrance(0);
-  }
 
   Future<void> _editRate(Product p, OrderController oc) async {
     final min = oc.minRate(p);
@@ -407,84 +543,143 @@ class _BookOrderViewState extends State<BookOrderView> {
       }
     });
   }
+}
 
-  Widget _productRow(Product p, InventoryController inv, OrderController oc, ShopController shops) {
-    final q = _cart[p.id] ?? 0;
-    final item = q > 0 ? oc.buildItem(p, q, rate: _rates[p.id]) : null;
-    final rate = _rates[p.id] ?? p.tp;
-    final changedRate = _rates.containsKey(p.id);
-    final stock = inv.warehouseQty(p.id);
-    final hasScheme = shops.schemes.any((s) => s.active && (s.productId.isEmpty || s.productId == p.id));
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 250),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: q > 0 ? AppColors.blue : Colors.transparent, width: 1.5),
+/// Booking catalog card: photo, stock & scheme tags, name, editable rate, qty stepper.
+class _BookCard extends StatelessWidget {
+  final Product product;
+  final int stock;
+  final int qty;
+  final int step;
+  final double rate;
+  final bool rateChanged;
+  final double amount;
+  final bool hasScheme;
+  final ValueChanged<int> onQty;
+  final VoidCallback onRate;
+  const _BookCard({
+    required this.product,
+    required this.stock,
+    required this.qty,
+    required this.step,
+    required this.rate,
+    required this.rateChanged,
+    required this.amount,
+    required this.hasScheme,
+    required this.onQty,
+    required this.onRate,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = product;
+    final inCart = qty > 0;
+    return Material(
+      color: Theme.of(context).cardTheme.color ?? Colors.white,
+      elevation: inCart ? 3 : 0.6,
+      shadowColor: Colors.black26,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: inCart ? AppColors.green : Colors.transparent, width: 1.6),
       ),
-      child: AppCard(
-        child: Row(children: [
-          ProductThumb(imageId: p.imageId, name: p.name, size: 50),
-          const SizedBox(width: 10),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => onQty(qty + step),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Flexible(child: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600))),
-                if (hasScheme) ...[
-                  const SizedBox(width: 6),
-                  const Icon(Icons.local_offer_rounded, size: 14, color: AppColors.green),
-                ],
-              ]),
-              Row(children: [
-                InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => _editRate(p, oc),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: (changedRate ? AppColors.purple : AppColors.blue).withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Text(changedRate ? 'Rate ${num2(rate)}' : 'TP ${num2(p.tp)}',
-                          style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: changedRate ? AppColors.purple : AppColors.navy)),
-                      const SizedBox(width: 3),
-                      Icon(Icons.edit_rounded, size: 12, color: changedRate ? AppColors.purple : AppColors.navy),
-                    ]),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text('Stock ${p.packLabel(stock)}',
-                      style: TextStyle(fontSize: 12, color: stock <= 0 ? AppColors.red : AppColors.muted),
-                      overflow: TextOverflow.ellipsis),
-                ),
-              ]),
-              if (changedRate)
-                Text('TP ${num2(p.tp)} → ${num2(rate)}', style: const TextStyle(fontSize: 11, color: AppColors.purple)),
-              if (item != null)
-                Text(
-                  '${p.packLabel(q)}${item.freeQty > 0 ? ' + ${item.freeQty} free' : ''}'
-                  '${item.discountPct > 0 ? ' · ${num2(item.discountPct)}% off' : ''} = ${AppConfig.currency} ${num0(item.amount)}',
-                  style: const TextStyle(fontSize: 12, color: AppColors.navy, fontWeight: FontWeight.w600),
+            child: Stack(fit: StackFit.expand, children: [
+              ProductPhoto(imageId: p.imageId, name: p.name),
+              Positioned(
+                left: 6,
+                top: 6,
+                child: _pill(stock > 0 ? p.packLabel(stock) : 'No stock', stock > 0 ? Colors.black54 : AppColors.red),
+              ),
+              if (hasScheme)
+                Positioned(left: 6, bottom: 6, child: _pill('Scheme', AppColors.green)),
+              if (inCart)
+                Positioned(
+                  right: 6,
+                  top: 6,
+                  child: _pill(p.packLabel(qty), AppColors.green),
                 ),
             ]),
           ),
-          QtyStepper(
-            value: q,
-            step: _step(p),
-            onChanged: (v) => setState(() {
-              if (v <= 0) {
-                _cart.remove(p.id);
-              } else {
-                _cart[p.id] = v;
-              }
-            }),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 7, 10, 8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(
+                height: 34,
+                child: Text(p.name,
+                    maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, height: 1.25)),
+              ),
+              const SizedBox(height: 3),
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: onRate,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: (rateChanged ? AppColors.purple : AppColors.blue).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Flexible(
+                      child: Text(rateChanged ? 'Rate ${num2(rate)}' : 'TP ${num2(rate)}',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w700, color: rateChanged ? AppColors.purple : AppColors.navy)),
+                    ),
+                    const SizedBox(width: 3),
+                    Icon(Icons.edit_rounded, size: 12, color: rateChanged ? AppColors.purple : AppColors.navy),
+                  ]),
+                ),
+              ),
+              const SizedBox(height: 5),
+              SizedBox(
+                height: 34,
+                child: inCart
+                    ? Row(children: [
+                        _round(Icons.remove_rounded, () => onQty(qty - step)),
+                        Expanded(
+                          child: InkWell(
+                            onTap: () async {
+                              final v = await promptText(context, 'Quantity in pieces – ${p.name}', initial: '$qty', number: true);
+                              if (v != null) onQty(int.tryParse(v.trim()) ?? qty);
+                            },
+                            child: Center(
+                              child: FittedBox(
+                                child: Text(num0(amount), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.navy)),
+                              ),
+                            ),
+                          ),
+                        ),
+                        _round(Icons.add_rounded, () => onQty(qty + step)),
+                      ])
+                    : Row(children: [
+                        const Expanded(child: Text('Tap to add', style: TextStyle(fontSize: 12, color: AppColors.muted))),
+                        const Icon(Icons.add_circle_rounded, color: AppColors.green, size: 28),
+                      ]),
+              ),
+            ]),
           ),
         ]),
       ),
     );
   }
+
+  Widget _pill(String t, Color c) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(20)),
+        child: Text(t, style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600)),
+      );
+
+  Widget _round(IconData i, VoidCallback f) => Material(
+        color: AppColors.blue.withValues(alpha: 0.12),
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: f,
+          child: Padding(padding: const EdgeInsets.all(6), child: Icon(i, size: 20, color: AppColors.blue)),
+        ),
+      );
 }

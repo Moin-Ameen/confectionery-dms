@@ -37,6 +37,8 @@ class _Line {
 
 class _CounterSaleViewState extends State<CounterSaleView> {
   final _name = TextEditingController();
+  final _phone = TextEditingController();
+  final _addr = TextEditingController();
   final _search = TextEditingController();
   final List<_Line> _cart = [];
   bool _walkIn = true;
@@ -102,7 +104,7 @@ class _CounterSaleViewState extends State<CounterSaleView> {
                   controller: _name,
                   decoration: InputDecoration(
                     prefixIcon: const Icon(Icons.person_rounded),
-                    labelText: 'Walk-in customer name / phone (optional)',
+                    labelText: 'Walk-in customer name (optional)',
                     suffixIcon: IconButton(
                       icon: const Icon(Icons.check_circle_rounded, color: AppColors.green),
                       onPressed: () => Navigator.pop(c, 'walk-in'),
@@ -110,6 +112,29 @@ class _CounterSaleViewState extends State<CounterSaleView> {
                   ),
                   onSubmitted: (_) => Navigator.pop(c, 'walk-in'),
                 ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Row(children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _phone,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(isDense: true, prefixIcon: Icon(Icons.phone_rounded), labelText: 'Phone'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _addr,
+                      decoration: const InputDecoration(isDense: true, prefixIcon: Icon(Icons.place_rounded), labelText: 'Address'),
+                    ),
+                  ),
+                ]),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
+                child: Text('Name, phone & address are printed on the invoice', style: TextStyle(fontSize: 11, color: AppColors.muted)),
               ),
               ListTile(
                 leading: const CircleAvatar(child: Icon(Icons.payments_rounded)),
@@ -313,7 +338,7 @@ class _CounterSaleViewState extends State<CounterSaleView> {
         ? (_name.text.trim().isEmpty ? 'Walk-in customer' : _name.text.trim())
         : (_shop?.name ?? 'Choose shop');
     final customerSub = _walkIn
-        ? 'Cash sale · tap to change'
+        ? (_phone.text.trim().isNotEmpty ? '${_phone.text.trim()} · cash sale' : 'Cash sale · tap to add name / phone for invoice')
         : 'Khata ${money(shops.outstanding(_shop!.id))}${_shop!.creditLimit > 0 ? ' · limit ${money(_shop!.creditLimit)}' : ''}';
 
     return ShellPage(
@@ -556,6 +581,8 @@ class _CounterSaleViewState extends State<CounterSaleView> {
     final (err, order) = await oc.counterSale(
       shopId: _walkIn ? '' : _shop!.id,
       customerName: _walkIn ? _name.text : '',
+      customerPhone: _walkIn ? _phone.text : '',
+      customerAddress: _walkIn ? _addr.text : '',
       items: _items(oc),
       paid: paid,
       payAccountId: accountId,
@@ -577,6 +604,8 @@ class _CounterSaleViewState extends State<CounterSaleView> {
     setState(() {
       _cart.clear();
       _name.clear();
+      _phone.clear();
+      _addr.clear();
     });
     await _afterSale(order);
   }

@@ -468,6 +468,30 @@ class AccountsController extends BaseController {
     await post(type: VoucherType.recovery, refId: refId, narration: narration, lines: lines);
   }
 
+  /// Previous (old) bill entered by admin: shop khata debited against owner capital (opening).
+  /// Re-posting replaces the earlier voucher of the same bill.
+  Future<void> postPreviousBill({
+    required String refId,
+    required String shopId,
+    required double amount,
+    required DateTime date,
+    required String narration,
+  }) async {
+    await removePreviousBill(refId);
+    if (amount <= 0) return;
+    await post(type: VoucherType.previousBill, refId: refId, narration: narration, date: date, lines: [
+      VoucherLine(accountId: _id(SysAcc.receivable), debit: amount, partyType: PartyType.shop, partyId: shopId),
+      VoucherLine(accountId: _id(SysAcc.capital), credit: amount),
+    ]);
+  }
+
+  Future<void> removePreviousBill(String refId) async {
+    for (final m in db.all(Col.vouchers)) {
+      if (m['refId'] == refId && m['type'] == VoucherType.previousBill) await db.delete(Col.vouchers, '${m['id']}');
+    }
+    _vCache = null;
+  }
+
   /// Payment taken at the counter: cash / bank in, shop khata credited.
   Future<void> postCounterReceipt({
     required String refId,

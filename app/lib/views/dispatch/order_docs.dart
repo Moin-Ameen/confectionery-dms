@@ -52,6 +52,8 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
     rowImageIds: [for (final i in o.items) inv.product(i.productId)?.imageId ?? ''],
     partyLines: [
       if (o.customerName.isNotEmpty) o.customerName,
+      if (o.customerPhone.isNotEmpty) 'Phone: ${o.customerPhone}',
+      if (o.customerAddress.isNotEmpty) o.customerAddress,
       if (o.customerName.isEmpty || o.shopId != 'walk-in') shopName,
       if ((shop?.khataNo ?? '').isNotEmpty) 'Khata: ${shop!.khataNo}',
       if ((shop?.owner ?? '').isNotEmpty) 'Owner: ${shop!.owner}',

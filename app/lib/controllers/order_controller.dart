@@ -28,8 +28,9 @@ class OrderController extends BaseController {
   String _money(double v) => '${AppConfig.currency} ${v.toStringAsFixed(0)}';
 
   // ---------------- Queries ----------------
+  /// Orders made in the app (previous / old bills are kept apart – see [previousBills]).
   List<SaleOrder> get orders {
-    final l = db.all(Col.orders).map(SaleOrder.fromMap).toList();
+    final l = db.all(Col.orders).where((m) => m['previous'] != true).map(SaleOrder.fromMap).toList();
     l.sort((a, b) => b.date.compareTo(a.date));
     return l;
   }
@@ -173,6 +174,73 @@ class OrderController extends BaseController {
     return null;
   }
 
+  // ---------------- Previous (old) bills ----------------
+  /// Old bills entered by admin, newest first.
+  List<SaleOrder> get previousBills {
+    final l = db.all(Col.orders).where((m) => m['previous'] == true).map(SaleOrder.fromMap).toList();
+    l.sort((a, b) => b.date.compareTo(a.date));
+    return l;
+  }
+
+  double recoveredOn(String orderId) =>
+      db.all(Col.recoveries).where((r) => r['orderId'] == orderId).fold(0.0, (s, r) => s + toD(r['amount']));
+
+  /// Add or edit an old bill: goes to the shop khata and counts in the booker's outstanding.
+  Future<String?> savePreviousBill({
+    SaleOrder? existing,
+    required String bookerId,
+    required String shopId,
+    required String billNo,
+    required DateTime date,
+    required double amount,
+    String notes = '',
+  }) async {
+    if (bookerId.isEmpty) return 'Choose the booker';
+    final shop = shops.shop(shopId);
+    if (shop == null) return 'Choose the shop';
+    if (amount <= 0) return 'Enter the bill amount';
+    if (existing != null) {
+      final rec = recoveredOn(existing.id);
+      if (amount + 0.5 < rec) return 'Rs ${_money(rec)} is already recovered on this bill – amount cannot be less';
+    }
+    final o = existing ??
+        SaleOrder(id: newId(), no: 0, shopId: shopId, bookerId: bookerId, salesmanId: bookerId, routeId: shop.routeId, items: []);
+    o.previous = true;
+    o.shopId = shopId;
+    o.routeId = shop.routeId;
+    o.bookerId = bookerId;
+    o.salesmanId = bookerId;
+    o.oldBillNo = billNo.trim();
+    o.previousAmount = amount;
+    o.notes = notes.trim();
+    o.date = date;
+    o.invoicedAt = date;
+    o.deliveredAt = date;
+    o.status = OrderStatus.delivered;
+    o.approvedBy = Session.userId;
+    if (existing == null) o.addEvent('previous', Session.userId, 'Previous bill added by admin');
+    await db.put(Col.orders, o.toMap());
+    await accounts.postPreviousBill(
+      refId: o.id,
+      shopId: shopId,
+      amount: amount,
+      date: date,
+      narration: 'Previous bill ${o.oldBillNo.isEmpty ? '' : '#${o.oldBillNo} '}– ${shop.name}',
+    );
+    await log(existing == null ? 'created' : 'updated', 'Previous bill', refId: o.id, details: '${shop.name} ${_money(amount)}');
+    changed();
+    return null;
+  }
+
+  Future<String?> deletePreviousBill(SaleOrder o) async {
+    if (recoveredOn(o.id) > 0.5) return 'Recovery is already taken on this bill – it cannot be deleted';
+    await accounts.removePreviousBill(o.id);
+    await db.delete(Col.orders, o.id);
+    await log('deleted', 'Previous bill', refId: o.id, details: '${shops.shopName(o.shopId)} ${_money(o.net)}');
+    changed();
+    return null;
+  }
+
   // ---------------- Counter sale / POS ----------------
   static const walkInId = 'walk-in';
 
@@ -203,6 +271,8 @@ class OrderController extends BaseController {
   Future<(String?, SaleOrder?)> counterSale({
     String shopId = '',
     String customerName = '',
+    String customerPhone = '',
+    String customerAddress = '',
     required List<OrderItem> items,
     required double paid,
     String payAccountId = '',
@@ -245,6 +315,8 @@ class OrderController extends BaseController {
     o.extraDiscount = extraDiscount;
     o.counter = true;
     o.customerName = customerName.trim();
+    o.customerPhone = customerPhone.trim();
+    o.customerAddress = customerAddress.trim();
     if (o.net <= 0) return ('Total must be more than zero', null);
     final pay = paid.clamp(0, o.net).toDouble();
     if (walkIn && pay + 0.5 < o.net) return ('Walk-in customer must pay in full – choose a shop for credit (udhaar)', null);

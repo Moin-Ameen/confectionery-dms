@@ -304,9 +304,13 @@ class KV extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(children: [
-          Expanded(child: Text(k, style: TextStyle(color: bold ? null : AppColors.muted, fontWeight: bold ? FontWeight.w700 : null))),
-          Text(v, style: TextStyle(fontWeight: bold ? FontWeight.w700 : FontWeight.w600, color: color)),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(k, style: TextStyle(color: bold ? null : AppColors.muted, fontWeight: bold ? FontWeight.w700 : null)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(v,
+                textAlign: TextAlign.right, style: TextStyle(fontWeight: bold ? FontWeight.w700 : FontWeight.w600, color: color)),
+          ),
         ]),
       );
 }

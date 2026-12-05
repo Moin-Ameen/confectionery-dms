@@ -62,13 +62,16 @@ class AuthController extends BaseController {
   }
 
   /// Returns error message or null on success.
-  Future<String?> login(String username, String password) async {
+  /// [field] true = Booker login (booker / salesman only), false = Admin login (office staff), null = any.
+  Future<String?> login(String username, String password, {bool? field}) async {
     final uname = username.trim().toLowerCase();
     final found = db.all(Col.users).map(AppUser.fromMap).where((u) => u.username.toLowerCase() == uname);
     if (found.isEmpty) return 'User not found';
     final u = found.first;
     if (!u.active) return 'This user is disabled';
     if (u.passwordHash != hashPassword(password)) return 'Wrong password';
+    if (field == true && !u.role.isField) return 'This is an admin account – use Admin login';
+    if (field == false && u.role.isField) return 'This is a ${u.role.label.toLowerCase()} account – use Booker login';
     Session.user = u;
     SettingsService.instance.sessionUserId = u.id;
     await log('login', 'User', refId: u.id);

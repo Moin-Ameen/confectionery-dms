@@ -115,6 +115,11 @@ class SaleOrder implements BaseModel {
   bool counter; // counter sale / POS (walk-in or shop at the counter)
   double paidNow; // paid at the counter (cash / bank) – reduces the bill's pending
   String customerName; // walk-in customer name (counter sale)
+  String customerPhone;
+  bool previous; // old bill entered by admin (before the app) – no items, fixed amount
+  double previousAmount;
+  String oldBillNo;
+  String customerAddress;
   bool creditOverridden;
   String approvedBy;
   String loadSheetId;
@@ -143,6 +148,11 @@ class SaleOrder implements BaseModel {
     this.counter = false,
     this.paidNow = 0,
     this.customerName = '',
+    this.customerPhone = '',
+    this.previous = false,
+    this.previousAmount = 0,
+    this.oldBillNo = '',
+    this.customerAddress = '',
     this.creditOverridden = false,
     this.approvedBy = '',
     this.loadSheetId = '',
@@ -159,11 +169,11 @@ class SaleOrder implements BaseModel {
 
   double get gross => items.fold(0, (s, i) => s + i.gross);
   double get itemDiscount => items.fold(0, (s, i) => s + i.discount);
-  double get net => gross - itemDiscount - extraDiscount;
+  double get net => previous ? previousAmount : gross - itemDiscount - extraDiscount;
   int get totalPieces => items.fold(0, (s, i) => s + i.qty + i.freeQty);
   bool get isInvoiced => OrderStatus.billed.contains(status);
   bool get rateChanged => items.any((i) => i.rateChanged);
-  String get invoiceLabel => invoiceLabelOf(invoiceNo);
+  String get invoiceLabel => previous ? (oldBillNo.isNotEmpty ? 'Old #$oldBillNo' : 'Old bill') : invoiceLabelOf(invoiceNo);
 
   void addEvent(String status, String userId, [String note = '']) =>
       history.add(OrderEvent(status: status, userId: userId, note: note));
@@ -188,6 +198,11 @@ class SaleOrder implements BaseModel {
         'counter': counter,
         'paidNow': paidNow,
         'customerName': customerName,
+        'customerPhone': customerPhone,
+        'previous': previous,
+        'previousAmount': previousAmount,
+        'oldBillNo': oldBillNo,
+        'customerAddress': customerAddress,
         'creditOverridden': creditOverridden,
         'approvedBy': approvedBy,
         'loadSheetId': loadSheetId,
@@ -217,6 +232,11 @@ class SaleOrder implements BaseModel {
         counter: m['counter'] == true,
         paidNow: toD(m['paidNow']),
         customerName: toS(m['customerName']),
+        customerPhone: toS(m['customerPhone']),
+        previous: m['previous'] == true,
+        previousAmount: toD(m['previousAmount']),
+        oldBillNo: toS(m['oldBillNo']),
+        customerAddress: toS(m['customerAddress']),
         creditOverridden: m['creditOverridden'] == true,
         approvedBy: toS(m['approvedBy']),
         loadSheetId: toS(m['loadSheetId']),

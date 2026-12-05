@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../config/app_config.dart';
 import '../../controllers/auth_controller.dart';
@@ -19,11 +20,28 @@ class _LoginViewState extends State<LoginView> {
   final _pass = TextEditingController();
   bool _hide = true;
   bool _busy = false;
+  bool? _field; // null = choose login type, true = Booker login, false = Admin login
+  static const _modeKey = 'loginMode';
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _boot());
+    SharedPreferences.getInstance().then((p) {
+      final m = p.getString(_modeKey);
+      if (mounted && m != null) setState(() => _field = m == 'booker');
+    });
+  }
+
+  void _choose(bool? field) {
+    setState(() => _field = field);
+    SharedPreferences.getInstance().then((p) {
+      if (field == null) {
+        p.remove(_modeKey);
+      } else {
+        p.setString(_modeKey, field ? 'booker' : 'admin');
+      }
+    });
   }
 
   void _boot() {
@@ -41,10 +59,10 @@ class _LoginViewState extends State<LoginView> {
     setState(() => _busy = true);
     final auth = context.read<AuthController>();
     final sync = context.read<SyncController>();
-    var err = await auth.login(_user.text, _pass.text);
+    var err = await auth.login(_user.text, _pass.text, field: _field);
     // New user or changed password on another phone → fetch latest users from server and try again.
     if ((err == 'User not found' || err == 'Wrong password') && sync.configured) {
-      if (await sync.syncNow()) err = await auth.login(_user.text, _pass.text);
+      if (await sync.syncNow()) err = await auth.login(_user.text, _pass.text, field: _field);
     }
     if (!mounted) return;
     setState(() => _busy = false);
@@ -97,10 +115,26 @@ class _LoginViewState extends State<LoginView> {
                   borderRadius: BorderRadius.circular(26),
                   boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.2), blurRadius: 30, offset: const Offset(0, 14))],
                 ),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  const Text('Sign in', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                child: _field == null ? _chooser() : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Row(children: [
+                    IconButton(
+                      tooltip: 'Change login type',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.arrow_back_rounded),
+                      onPressed: () => _choose(null),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(_field! ? Icons.delivery_dining_rounded : Icons.admin_panel_settings_rounded,
+                        color: _field! ? AppColors.teal : AppColors.navy),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(_field! ? 'Booker login' : 'Admin login',
+                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                    ),
+                  ]),
                   const SizedBox(height: 4),
-                  const Text('Use the username given by your admin', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+                  Text(_field! ? 'Booker / salesman – use the username given by your admin' : 'Owner, manager, accounts, cashier, store',
+                      style: const TextStyle(color: AppColors.muted, fontSize: 12)),
                   const SizedBox(height: 20),
                   TextField(
                     controller: _user,
@@ -178,6 +212,69 @@ class _LoginViewState extends State<LoginView> {
       ]),
     );
   }
+
+  Widget _chooser() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('Sign in as', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 16),
+        _typeCard(
+          icon: Icons.admin_panel_settings_rounded,
+          title: 'Admin login',
+          sub: 'Owner, manager, accounts, cashier, store',
+          color: AppColors.navy,
+          onTap: () => _choose(false),
+        ),
+        const SizedBox(height: 12),
+        _typeCard(
+          icon: Icons.delivery_dining_rounded,
+          title: 'Booker login',
+          sub: 'Order booker / salesman',
+          color: AppColors.teal,
+          onTap: () => _choose(true),
+        ),
+        if (context.watch<AuthController>().isFreshInstall) ...[
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: AppColors.amber.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+            child: const Text('First time? Choose Admin login and use  admin / 1234', style: TextStyle(fontSize: 12)),
+          ),
+        ],
+      ]);
+
+  Widget _typeCard({
+    required IconData icon,
+    required String title,
+    required String sub,
+    required Color color,
+    required VoidCallback onTap,
+  }) =>
+      Material(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(14)),
+                child: Icon(icon, color: Colors.white, size: 28),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: color)),
+                  const SizedBox(height: 2),
+                  Text(sub, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                ]),
+              ),
+              Icon(Icons.chevron_right_rounded, color: color),
+            ]),
+          ),
+        ),
+      );
 
   Widget _circle(double s, Color c) => Container(width: s, height: s, decoration: BoxDecoration(color: c, shape: BoxShape.circle));
 }

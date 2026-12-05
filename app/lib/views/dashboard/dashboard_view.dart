@@ -135,11 +135,50 @@ class DashboardView extends StatelessWidget {
               if (isField) ...[
                 const SectionTitle('My day'),
                 AppCard(
-                  child: Column(children: [
-                    KV('My routes', u.allRouteIds.isEmpty ? 'Not assigned – ask admin' : u.allRouteIds.map(shops.routeName).join(', ')),
-                    KV('My shops', '$myRouteShops'),
-                    if (u.vanName.isNotEmpty) KV('Van', u.vanName),
-                    KV('Today\'s routes', todayRoutes.isEmpty ? '-' : todayRoutes.map((r) => r.name).join(', ')),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Expanded(child: _DayTile(icon: Icons.storefront_rounded, label: 'My shops', value: '$myRouteShops', color: AppColors.navy)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _DayTile(
+                            icon: Icons.alt_route_rounded, label: 'My routes', value: '${u.allRouteIds.length}', color: AppColors.teal),
+                      ),
+                      if (u.vanName.isNotEmpty) ...[
+                        const SizedBox(width: 10),
+                        Expanded(child: _DayTile(icon: Icons.local_shipping_rounded, label: 'Van', value: u.vanName, color: AppColors.amber)),
+                      ],
+                    ]),
+                    const Gap(14),
+                    const Text('Today\'s route', style: TextStyle(fontSize: 12, color: AppColors.muted, fontWeight: FontWeight.w600)),
+                    const Gap(6),
+                    if (todayRoutes.isEmpty)
+                      const Text('No route planned for today', style: TextStyle(fontWeight: FontWeight.w600))
+                    else
+                      Wrap(spacing: 6, runSpacing: 6, children: [
+                        for (final r in todayRoutes)
+                          Chip(
+                            avatar: const Icon(Icons.today_rounded, size: 16, color: Colors.white),
+                            label: Text(r.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                            backgroundColor: AppColors.green,
+                            side: BorderSide.none,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                      ]),
+                    const Gap(12),
+                    const Text('All my routes', style: TextStyle(fontSize: 12, color: AppColors.muted, fontWeight: FontWeight.w600)),
+                    const Gap(6),
+                    if (u.allRouteIds.isEmpty)
+                      const Text('Not assigned – ask admin', style: TextStyle(color: AppColors.red, fontWeight: FontWeight.w600))
+                    else
+                      Wrap(spacing: 6, runSpacing: 6, children: [
+                        for (final id in u.allRouteIds)
+                          Chip(
+                            label: Text(shops.routeName(id)),
+                            visualDensity: VisualDensity.compact,
+                            side: BorderSide(color: AppColors.navy.withValues(alpha: 0.15)),
+                            backgroundColor: AppColors.navy.withValues(alpha: 0.05),
+                          ),
+                      ]),
                   ]),
                 ).entrance(0),
                 _MyMonth(user: u),
@@ -498,4 +537,28 @@ class _RouteCredit extends StatelessWidget {
       ).entrance(2),
     ]);
   }
+}
+
+class _DayTile extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color color;
+  const _DayTile({required this.icon, required this.label, required this.value, required this.color});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: color.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(14)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, color: color, size: 20),
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: color)),
+          ),
+          Text(label, style: const TextStyle(fontSize: 12, color: AppColors.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
+        ]),
+      );
 }
