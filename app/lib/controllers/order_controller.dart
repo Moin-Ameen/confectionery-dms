@@ -106,6 +106,99 @@ class OrderController extends BaseController {
     return null;
   }
 
+  /// Rate check against a specific user's limits (used at approval: the booker's limits, not the admin's).
+  String? rateErrorFor(AppUser? u, List<OrderItem> items) {
+    if (u == null || u.role.isAdminLevel) return null;
+    for (final i in items) {
+      final p = inv.product(i.productId);
+      if (p == null) continue;
+      final min = p.tp * (1 - u.maxRateDiscountPct.clamp(0, 100) / 100);
+      final max = p.tp * (1 + u.maxRateIncreasePct.clamp(0, 1000) / 100);
+      if (i.rate + 0.0001 < min) {
+        return '${p.name}: rate ${i.rate.toStringAsFixed(2)} is below ${u.name}\'s limit ${min.toStringAsFixed(2)} – use "Edit rates" first';
+      }
+      if (i.rate - 0.0001 > max) {
+        return '${p.name}: rate ${i.rate.toStringAsFixed(2)} is above ${u.name}\'s limit ${max.toStringAsFixed(2)} – use "Edit rates" first';
+      }
+    }
+    return null;
+  }
+
+  AppUser? _user(String id) {
+    final m = db.get(Col.users, id);
+    return m == null ? null : AppUser.fromMap(m);
+  }
+
+  // ---------------- Stock availability ----------------
+  /// Pieces (qty + free) per product held by orders in [statuses] (still in the warehouse).
+  Map<String, int> committed(Set<String> statuses, {String? exceptOrderId}) {
+    final m = <String, int>{};
+    for (final d in db.all(Col.orders)) {
+      if (d['previous'] == true || !statuses.contains(toS(d['status'])) || d['id'] == exceptOrderId) continue;
+      for (final i in SaleOrder.fromMap(d).items) {
+        m[i.productId] = (m[i.productId] ?? 0) + i.qty + i.freeQty;
+      }
+    }
+    return m;
+  }
+
+  static const _waiting = {OrderStatus.pending, OrderStatus.approved, OrderStatus.invoiced};
+
+  /// What a booker can still book: warehouse − pending − approved − invoiced (not yet dispatched).
+  Map<String, int> bookableStock({String? exceptOrderId}) {
+    final held = committed(_waiting, exceptOrderId: exceptOrderId);
+    return {for (final p in inv.products) p.id: inv.warehouseQty(p.id) - (held[p.id] ?? 0)};
+  }
+
+  /// Is the booking stock rule on for the current user?
+  bool get stockRuleOn {
+    if (!shops.ruleBookStock) return false;
+    final u = Session.user;
+    if (u != null && u.role.isAdminLevel && shops.ruleAdminNoStock) return false;
+    return true;
+  }
+
+  /// Error listing every product whose [need] is more than [have].
+  String? _shortage(Map<String, int> need, int Function(String pid) have, String title) {
+    final short = <String>[];
+    need.forEach((pid, q) {
+      final h = have(pid);
+      if (q > h) {
+        final p = inv.product(pid);
+        final avail = h < 0 ? 0 : h;
+        short.add('${inv.productName(pid)}: available ${p == null ? '$avail pcs' : p.packLabel(avail)}, needed ${p == null ? '$q pcs' : p.packLabel(q)}');
+      }
+    });
+    return short.isEmpty ? null : '$title\n${short.join('\n')}';
+  }
+
+  Map<String, int> _need(List<OrderItem> items) {
+    final m = <String, int>{};
+    for (final i in items) {
+      m[i.productId] = (m[i.productId] ?? 0) + i.qty + i.freeQty;
+    }
+    return m;
+  }
+
+  String? _bookingStockError(List<OrderItem> items, {String? exceptOrderId}) {
+    if (!stockRuleOn) return null;
+    final avail = bookableStock(exceptOrderId: exceptOrderId);
+    return _shortage(_need(items), (pid) => avail[pid] ?? 0, 'Not enough stock:');
+  }
+
+  /// Duplicate guard: same booker, same shop, same items booked in the last 5 minutes.
+  SaleOrder? _recentDuplicate(String shopId, List<OrderItem> items) {
+    final now = DateTime.now();
+    final key = (items.map((i) => '${i.productId}:${i.qty}').toList()..sort()).join('|');
+    for (final o in orders) {
+      if (o.shopId != shopId || o.bookerId != Session.userId || o.status != OrderStatus.pending) continue;
+      if (now.difference(o.date).inMinutes >= 5) continue;
+      final k = (o.items.map((i) => '${i.productId}:${i.qty}').toList()..sort()).join('|');
+      if (k == key) return o;
+    }
+    return null;
+  }
+
   // ---------------- Booking ----------------
   /// Builds an order line using TP (or an adjusted rate) and active schemes.
   OrderItem buildItem(Product p, int qty, {double? rate}) {
@@ -118,6 +211,7 @@ class OrderController extends BaseController {
     required List<OrderItem> items,
     String notes = '',
     bool requestOverride = false,
+    bool allowDuplicate = false,
   }) async {
     final lines = items.where((i) => i.qty > 0).toList();
     if (shopId.isEmpty) return 'Select a shop';
@@ -126,6 +220,12 @@ class OrderController extends BaseController {
     if (shop == null) return 'Shop not found';
     final rErr = rateError(lines);
     if (rErr != null) return rErr;
+    final sErr = _bookingStockError(lines);
+    if (sErr != null) return sErr;
+    if (!allowDuplicate) {
+      final dup = _recentDuplicate(shopId, lines);
+      if (dup != null) return 'DUPLICATE:${dup.no}';
+    }
     final me = Session.user;
     final direct = me != null && me.role.isAdminLevel;
 
@@ -288,12 +388,9 @@ class OrderController extends BaseController {
     for (final i in lines) {
       need[i.productId] = (need[i.productId] ?? 0) + i.qty + i.freeQty;
     }
-    final short = <String>[];
-    need.forEach((pid, q) {
-      final have = inv.warehouseQty(pid);
-      if (have < q) short.add('${inv.productName(pid)} (need $q, have $have)');
-    });
-    if (short.isNotEmpty) return ('Short stock in warehouse:\n${short.join('\n')}', null);
+    final held = committed({OrderStatus.invoiced});
+    final sErr = _shortage(need, (pid) => inv.warehouseQty(pid) - (held[pid] ?? 0), 'Not enough stock (some is kept for invoices waiting dispatch):');
+    if (sErr != null) return (sErr, null);
 
     final walkIn = shopId.isEmpty;
     if (walkIn) await _ensureWalkIn();
@@ -363,11 +460,19 @@ class OrderController extends BaseController {
     if (lines.isEmpty) return 'Add at least one item';
     final rErr = rateError(lines);
     if (rErr != null) return rErr;
+    final sErr = _bookingStockError(lines, exceptOrderId: o.id);
+    if (sErr != null) return sErr;
     o.items = lines;
     o.bookedItems = lines.map((e) => e.copy()).toList();
     o.notes = notes;
     final cc = shops.creditCheck(o.shopId, o.net);
-    o.creditHold = cc.exceeds;
+    var bookerOver = false;
+    final me = Session.user;
+    if (me != null && !me.role.isAdminLevel && me.creditLimit > 0) {
+      // exposure counts approved-but-not-invoiced? no – only khata; this order is not on the khata yet
+      bookerOver = shops.userExposure(me) + o.net > me.creditLimit;
+    }
+    o.creditHold = cc.exceeds || bookerOver;
     o.addEvent('edited', Session.userId, 'Order changed before approval');
     await db.put(Col.orders, o.toMap());
     await log('edited', 'Order', refId: o.id, details: '#${o.no} ${_money(o.net)}');
@@ -378,6 +483,14 @@ class OrderController extends BaseController {
   // ---------------- Approval ----------------
   Future<String?> approve(SaleOrder o, {bool override = false, bool notify = true}) async {
     if (o.status != OrderStatus.pending) return 'Order is not pending';
+    final rErr = rateErrorFor(_user(o.bookerId), o.items);
+    if (rErr != null) return rErr;
+    if (shops.ruleBookStock) {
+      // stock not already promised to approved / invoiced orders
+      final held = committed({OrderStatus.approved, OrderStatus.invoiced}, exceptOrderId: o.id);
+      final sErr = _shortage(_need(o.items), (pid) => inv.warehouseQty(pid) - (held[pid] ?? 0), 'Not enough stock to approve #${o.no}:');
+      if (sErr != null) return sErr;
+    }
     final cc = shops.creditCheck(o.shopId, o.net);
     if (cc.exceeds && !override) return 'CREDIT_LIMIT';
     o.status = OrderStatus.approved;
@@ -404,13 +517,17 @@ class OrderController extends BaseController {
     return (ok, skipped);
   }
 
-  Future<void> reject(SaleOrder o, String reason) async {
+  Future<String?> reject(SaleOrder o, String reason) async {
+    if (o.status != OrderStatus.pending && o.status != OrderStatus.approved) {
+      return 'Only pending or approved orders can be rejected – use return at delivery for invoices';
+    }
     o.status = OrderStatus.rejected;
     o.notes = reason.isEmpty ? o.notes : '${o.notes}\nRejected: $reason'.trim();
     o.addEvent('rejected', Session.userId, reason);
     await db.put(Col.orders, o.toMap());
     await log('rejected', 'Order', refId: o.id, details: '#${o.no} $reason');
     changed();
+    return null;
   }
 
   // ---------------- Invoice (before dispatch) ----------------
@@ -451,6 +568,13 @@ class OrderController extends BaseController {
   Future<String?> invoice(SaleOrder o, {String deliverer = '', double extraDiscount = 0, bool notify = true}) async {
     if (o.status != OrderStatus.approved) return 'Only approved orders can be invoiced';
     if (o.items.isEmpty) return 'Order has no items';
+    {
+      // never charge a khata for goods that are not in the warehouse
+      final held = committed({OrderStatus.invoiced}, exceptOrderId: o.id);
+      final sErr = _shortage(_need(o.items), (pid) => inv.warehouseQty(pid) - (held[pid] ?? 0), 'Not enough stock to invoice #${o.no}:');
+      if (sErr != null) return sErr;
+    }
+    if (extraDiscount > o.gross) extraDiscount = o.gross;
     o.extraDiscount = extraDiscount;
     if (deliverer.isNotEmpty) o.salesmanId = deliverer;
     await _postInvoice(o);
@@ -463,10 +587,19 @@ class OrderController extends BaseController {
   }
 
   /// [delivererFor] picks the deliverer for each order (e.g. the salesman of its route).
+  /// Why the last bulk invoice skipped an order (shown to the user).
+  String lastSkipReason = '';
+
   Future<int> invoiceAll(List<SaleOrder> list, String Function(SaleOrder) delivererFor) async {
     var n = 0;
+    lastSkipReason = '';
     for (final o in list) {
-      if (await invoice(o, deliverer: delivererFor(o), notify: false) == null) n++;
+      final e = await invoice(o, deliverer: delivererFor(o), notify: false);
+      if (e == null) {
+        n++;
+      } else if (lastSkipReason.isEmpty) {
+        lastSkipReason = e;
+      }
     }
     changed();
     return n;
@@ -476,13 +609,18 @@ class OrderController extends BaseController {
   Future<String?> invoiceAndDispatch(List<SaleOrder> list, String deliverer) async {
     if (deliverer.isEmpty) return 'Select who will deliver';
     final invoiced = <SaleOrder>[];
+    var reason = '';
     for (final o in list) {
       final err = await invoice(o, deliverer: deliverer, notify: false);
-      if (err == null) invoiced.add(o);
+      if (err == null) {
+        invoiced.add(o);
+      } else if (reason.isEmpty) {
+        reason = err;
+      }
     }
     if (invoiced.isEmpty) {
       changed();
-      return 'Nothing to invoice';
+      return reason.isEmpty ? 'Nothing to invoice' : reason;
     }
     final routes = invoiced.map((o) => o.routeId).toSet();
     final err = await createLoadSheet(deliverer, invoiced, routeId: routes.length == 1 ? routes.first : '');
@@ -490,6 +628,7 @@ class OrderController extends BaseController {
       changed();
       return 'Invoices made, but dispatch failed: $err';
     }
+    if (reason.isNotEmpty) return '${invoiced.length} invoiced & dispatched, ${list.length - invoiced.length} skipped:\n$reason';
     return null;
   }
 
@@ -669,6 +808,7 @@ class OrderController extends BaseController {
 
     o.items = newItems;
     if (o.items.isEmpty) o.extraDiscount = 0;
+    if (o.extraDiscount > o.gross - o.itemDiscount) o.extraDiscount = (o.gross - o.itemDiscount).clamp(0, double.infinity).toDouble();
     final netDiff = oldNet - o.net;
     final costDiff = oldCost - _cost(o.items);
     await accounts.postInvoiceEdit(

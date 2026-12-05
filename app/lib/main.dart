@@ -52,7 +52,10 @@ Future<void> main() async {
   if (!sync.configured) await auth.ensureDefaultAdmin();
   await auth.restoreSession();
   tracking.resume();
-  sync.onPulled = () => tracking.notifyNewAlerts(users.nameOf);
+  sync.onPulled = () {
+    auth.refreshSession();
+    tracking.notifyNewAlerts(users.nameOf);
+  };
   sync.start();
   updates.start();
 

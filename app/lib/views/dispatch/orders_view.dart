@@ -76,7 +76,7 @@ class _OrdersViewState extends State<OrdersView> {
                 final ids = list.map((o) => o.id).toSet();
                 final (done, skipped) = await oc.approveAll(list);
                 if (!context.mounted) return;
-                if (skipped > 0) showSnack(context, '$skipped skipped (credit limit) – approve them one by one');
+                if (skipped > 0) showSnack(context, '$skipped skipped (credit limit / stock / rate) – open them to see why');
                 final approved = oc.byStatus(OrderStatus.approved).where((o) => ids.contains(o.id)).toList();
                 if (done > 0 && approved.isNotEmpty) await showMakeInvoiceSheet(context, approved);
               },
@@ -91,7 +91,7 @@ class _OrdersViewState extends State<OrdersView> {
               if (!ok) return;
               final (done, skipped) = await oc.approveAll(list);
               if (context.mounted) {
-                showSnack(context, '$done approved${skipped > 0 ? ' · $skipped skipped (credit limit)' : ''}');
+                showSnack(context, '$done approved${skipped > 0 ? ' · $skipped skipped (credit limit / stock / rate)' : ''}');
               }
             },
           ),
@@ -392,8 +392,8 @@ class OrderDetailView extends StatelessWidget {
                 onPressed: () async {
                   final r = await promptText(context, 'Reject order', hint: 'Reason');
                   if (r == null) return;
-                  await oc.reject(o, r);
-                  if (context.mounted) showSnack(context, 'Order rejected');
+                  final err = await oc.reject(o, r);
+                  if (context.mounted) handleResult(context, err, success: 'Order rejected');
                 },
               ),
             ),

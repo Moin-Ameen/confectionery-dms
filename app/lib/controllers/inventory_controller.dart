@@ -216,6 +216,17 @@ class InventoryController extends BaseController {
     if (p.items.isEmpty) return 'Add at least one item';
     if (p.paid < 0) p.paid = 0;
     if (p.paid > p.net) p.paid = p.net;
+    if (p.isReturn) {
+      final need = <String, int>{};
+      for (final i in p.items) {
+        need[i.productId] = (need[i.productId] ?? 0) + i.qty + i.bonus;
+      }
+      final short = [
+        for (final e in need.entries)
+          if (e.value > warehouseQty(e.key)) '${productName(e.key)}: only ${warehouseQty(e.key)} pcs in warehouse'
+      ];
+      if (short.isNotEmpty) return 'Cannot return more than the warehouse has:\n${short.join('\n')}';
+    }
     p.no = db.nextNo(Col.purchases);
     p.userId = Session.userId;
     await db.put(Col.purchases, p.toMap());
@@ -266,6 +277,9 @@ class InventoryController extends BaseController {
     if (delta == 0) return 'Quantity cannot be zero';
     final p = product(productId);
     if (p == null) return 'Product not found';
+    if (delta < 0 && -delta > qty(productId, location)) {
+      return 'Only ${p.packLabel(qty(productId, location))} in stock – cannot remove ${p.packLabel(-delta)}';
+    }
     final ref = newId();
     if (delta < 0) {
       await consume(productId, location, -delta, 'adjust', ref, note: reason);

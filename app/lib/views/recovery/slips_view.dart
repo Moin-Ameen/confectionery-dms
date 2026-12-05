@@ -110,7 +110,7 @@ class SlipDetailView extends StatelessWidget {
       headers: ['Shop', 'Bill No.', 'Khata No.', 'Bill Amount', 'Recovered', 'Status'],
       rows: [
         for (final r in sum.lines)
-          [shops.shopName(r.shopId), invoiceLabelOf(r.billNo), r.khataNo, num0(r.billAmount), num0(r.amount), r.status],
+          [shops.shopName(r.shopId), r.label, r.khataNo, num0(r.billAmount), num0(r.amount), r.status],
       ],
       totals: [
         MapEntry('Total (${sum.bills} bills)', money(sum.totalBill)),
@@ -181,7 +181,7 @@ class SlipDetailView extends StatelessWidget {
                 for (final r in sum.lines)
                   DataRow(cells: [
                     DataCell(Text(shops.shopName(r.shopId))),
-                    DataCell(Text(invoiceLabelOf(r.billNo))),
+                    DataCell(Text(r.label)),
                     DataCell(Text(r.khataNo)),
                     DataCell(Text(num0(r.billAmount))),
                     DataCell(Text(num0(r.amount))),

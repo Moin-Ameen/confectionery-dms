@@ -145,6 +145,60 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         ],
 
+        // ---- Business rules ----
+        if (canEdit) ...[
+          const SectionTitle('Business rules'),
+          Builder(builder: (context) {
+            final shops = context.watch<ShopController>();
+            return AppCard(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(children: [
+                SwitchListTile(
+                  value: shops.ruleBookStock,
+                  onChanged: (v) => shops.setRule('ruleBookStock', v),
+                  title: const Text('Book only available stock'),
+                  subtitle: const Text('Stock = warehouse − pending, approved & invoiced orders. Checked again at approve & invoice.',
+                      style: TextStyle(fontSize: 12)),
+                ),
+                if (shops.ruleBookStock)
+                  SwitchListTile(
+                    value: shops.ruleAdminNoStock,
+                    onChanged: (v) => shops.setRule('ruleAdminNoStock', v),
+                    title: const Text('Owner / manager may book without stock'),
+                    subtitle: const Text('e.g. goods arriving – invoice still needs stock', style: TextStyle(fontSize: 12)),
+                  ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  value: shops.ruleReturnLimit,
+                  onChanged: (v) => shops.setRule('ruleReturnLimit', v),
+                  title: const Text('Return limit'),
+                  subtitle: Text('A shop cannot return more than it bought in the last ${shops.ruleReturnDays} days',
+                      style: const TextStyle(fontSize: 12)),
+                ),
+                if (shops.ruleReturnLimit)
+                  ListTile(
+                    leading: const Icon(Icons.date_range_rounded),
+                    title: const Text('Return window'),
+                    trailing: Text('${shops.ruleReturnDays} days', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    onTap: () async {
+                      final v = await promptText(context, 'Return window (days)', initial: '${shops.ruleReturnDays}', number: true);
+                      final d = int.tryParse(v?.trim() ?? '');
+                      if (d != null && d > 0) await shops.setRule('ruleReturnDays', d);
+                    },
+                  ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.price_change_rounded),
+                  title: const Text('Rate limits & credit limits'),
+                  subtitle: const Text('Per booker in Users (rate % below / above TP) and in Credit Limits', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => openScreen(Scr.users),
+                ),
+              ]),
+            );
+          }),
+        ],
+
         // ---- Printer ----
         const SectionTitle('Bluetooth printer'),
         AppCard(

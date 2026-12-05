@@ -51,6 +51,23 @@ class AuthController extends BaseController {
     return users.length == 1 && users.first['username'] == 'admin';
   }
 
+  /// After a sync: reload the logged-in user so limits / routes / products / permissions set by admin
+  /// apply at once (not only after the next login). Deactivated users are logged out.
+  void refreshSession() {
+    final cur = Session.user;
+    if (cur == null) return;
+    final m = db.get(Col.users, cur.id);
+    if (m == null) return;
+    final u = AppUser.fromMap(m);
+    if (!u.active) {
+      Session.user = null;
+      SettingsService.instance.sessionUserId = '';
+    } else {
+      Session.user = u;
+    }
+    changed();
+  }
+
   Future<void> restoreSession() async {
     final id = SettingsService.instance.sessionUserId;
     if (id.isEmpty) return;

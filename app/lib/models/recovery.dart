@@ -1,4 +1,5 @@
 import 'base_model.dart';
+import 'order.dart';
 
 /// One bill-wise recovery entry (one line of the wasooli slip).
 class Recovery implements BaseModel {
@@ -8,6 +9,7 @@ class Recovery implements BaseModel {
   String shopId;
   String orderId; // bill
   int billNo;
+  String billLabel; // e.g. INV-1054 or 'Old #123' (previous bills have no invoice no.)
   String khataNo;
   double billAmount; // pending on that bill at time of entry
   double amount; // recovered
@@ -22,6 +24,7 @@ class Recovery implements BaseModel {
     required this.shopId,
     this.orderId = '',
     this.billNo = 0,
+    this.billLabel = '',
     this.khataNo = '',
     this.billAmount = 0,
     this.amount = 0,
@@ -37,6 +40,8 @@ class Recovery implements BaseModel {
     return 'Partial';
   }
 
+  String get label => billLabel.isNotEmpty ? billLabel : invoiceLabelOf(billNo);
+
   double get pending => (billAmount - amount) < 0 ? 0 : billAmount - amount;
 
   @override
@@ -46,6 +51,7 @@ class Recovery implements BaseModel {
         'shopId': shopId,
         'orderId': orderId,
         'billNo': billNo,
+        'billLabel': billLabel,
         'khataNo': khataNo,
         'billAmount': billAmount,
         'amount': amount,
@@ -61,6 +67,7 @@ class Recovery implements BaseModel {
         shopId: toS(m['shopId']),
         orderId: toS(m['orderId']),
         billNo: toI(m['billNo']),
+        billLabel: toS(m['billLabel']),
         khataNo: toS(m['khataNo']),
         billAmount: toD(m['billAmount']),
         amount: toD(m['amount']),

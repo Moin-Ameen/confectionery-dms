@@ -104,6 +104,7 @@ class _RecoveryViewState extends State<RecoveryView> {
       shopId: shop.id,
       orderId: bill.order.id,
       billNo: bill.order.invoiceNo,
+      billLabel: bill.order.invoiceLabel,
       billAmount: bill.pending,
       amount: res,
     );
@@ -216,7 +217,7 @@ class _RecoveryViewState extends State<RecoveryView> {
           padding: const EdgeInsets.symmetric(vertical: 8),
           decoration: BoxDecoration(color: statusColor(r.status).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
           child: Column(children: [
-            Text(invoiceLabelOf(r.billNo), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: statusColor(r.status))),
+            Text(r.label, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: statusColor(r.status))),
           ]),
         ),
         const SizedBox(width: 12),
@@ -235,7 +236,7 @@ class _RecoveryViewState extends State<RecoveryView> {
           IconButton(
             icon: const Icon(Icons.delete_outline_rounded, color: AppColors.red, size: 20),
             onPressed: () async {
-              final ok = await confirmDialog(context, 'Remove entry', 'Remove bill ${invoiceLabelOf(r.billNo)} from today\'s slip?');
+              final ok = await confirmDialog(context, 'Remove entry', 'Remove bill ${r.label} from today\'s slip?');
               if (!ok) return;
               final err = await rc.remove(r);
               if (context.mounted) handleResult(context, err);

@@ -164,10 +164,14 @@ class AccountsController extends BaseController {
     String refId = '',
     DateTime? date,
     bool auto = true,
+    String? id,
   }) async {
+    // A fixed [id] (e.g. 'sale-<orderId>') makes the posting idempotent: if two phones post the same
+    // invoice / slip while offline, sync keeps one voucher instead of charging the khata twice.
+    final old = id == null ? null : db.get(Col.vouchers, id);
     final v = Voucher(
-      id: newId(),
-      no: db.nextNo(Col.vouchers),
+      id: id ?? newId(),
+      no: old != null ? toI(old['no']) : db.nextNo(Col.vouchers),
       type: type,
       date: date ?? DateTime.now(),
       narration: narration,
@@ -395,6 +399,7 @@ class AccountsController extends BaseController {
       partyId: companyId,
     );
     await post(
+      id: 'pur-$refId',
       type: isReturn ? VoucherType.purchaseReturn : VoucherType.purchase,
       refId: refId,
       narration: narration,
@@ -410,7 +415,7 @@ class AccountsController extends BaseController {
     required double cost,
     required String narration,
   }) async {
-    await post(type: VoucherType.sale, refId: refId, narration: narration, lines: [
+    await post(id: 'sale-$refId', type: VoucherType.sale, refId: refId, narration: narration, lines: [
       VoucherLine(accountId: _id(SysAcc.receivable), debit: net, partyType: PartyType.shop, partyId: shopId),
       VoucherLine(accountId: _id(SysAcc.sales), credit: net),
       VoucherLine(accountId: _id(SysAcc.cogs), debit: cost),
@@ -425,7 +430,7 @@ class AccountsController extends BaseController {
     required double freshCost,
     required String narration,
   }) async {
-    await post(type: VoucherType.saleReturn, refId: refId, narration: narration, lines: [
+    await post(id: 'sret-$refId', type: VoucherType.saleReturn, refId: refId, narration: narration, lines: [
       VoucherLine(accountId: _id(SysAcc.salesReturn), debit: amount),
       VoucherLine(accountId: _id(SysAcc.receivable), credit: amount, partyType: PartyType.shop, partyId: shopId),
       VoucherLine(accountId: _id(SysAcc.inventory), debit: freshCost),
@@ -465,7 +470,7 @@ class AccountsController extends BaseController {
     } else if (diff < -0.009) {
       lines.add(VoucherLine(accountId: _id(SysAcc.otherIncome), credit: -diff, memo: 'Cash excess'));
     }
-    await post(type: VoucherType.recovery, refId: refId, narration: narration, lines: lines);
+    await post(id: 'rec-$refId', type: VoucherType.recovery, refId: refId, narration: narration, lines: lines);
   }
 
   /// Previous (old) bill entered by admin: shop khata debited against owner capital (opening).
@@ -479,7 +484,7 @@ class AccountsController extends BaseController {
   }) async {
     await removePreviousBill(refId);
     if (amount <= 0) return;
-    await post(type: VoucherType.previousBill, refId: refId, narration: narration, date: date, lines: [
+    await post(id: 'pb-$refId', type: VoucherType.previousBill, refId: refId, narration: narration, date: date, lines: [
       VoucherLine(accountId: _id(SysAcc.receivable), debit: amount, partyType: PartyType.shop, partyId: shopId),
       VoucherLine(accountId: _id(SysAcc.capital), credit: amount),
     ]);
@@ -501,7 +506,7 @@ class AccountsController extends BaseController {
     required String narration,
   }) async {
     if (amount <= 0) return;
-    await post(type: VoucherType.cashReceipt, refId: refId, narration: narration, lines: [
+    await post(id: 'cr-$refId', type: VoucherType.cashReceipt, refId: refId, narration: narration, lines: [
       VoucherLine(accountId: accountId.isEmpty ? _id(SysAcc.cash) : accountId, debit: amount),
       VoucherLine(accountId: _id(SysAcc.receivable), credit: amount, partyType: PartyType.shop, partyId: shopId),
     ]);
@@ -554,7 +559,7 @@ class AccountsController extends BaseController {
       partyId: companyId,
     );
     final cash = VoucherLine(accountId: accountId, debit: isReturn ? amount : 0, credit: isReturn ? 0 : amount);
-    await post(type: VoucherType.purchasePayment, refId: refId, narration: narration, date: date, lines: [pay, cash]);
+    await post(id: 'pp-$refId', type: VoucherType.purchasePayment, refId: refId, narration: narration, date: date, lines: [pay, cash]);
   }
 
   Future<void> postStockAdjust({required String refId, required double value, required String narration}) async {

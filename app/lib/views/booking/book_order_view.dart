@@ -85,6 +85,7 @@ class _BookOrderViewState extends State<BookOrderView> {
   }
 
   Future<void> _submit(OrderController oc, InventoryController inv, ShopController shops) async {
+    if (_saving) return; // double tap must not book twice
     final items = _items(oc, inv);
     if (_shopId.isEmpty) {
       showSnack(context, 'Select a shop first', error: true);
@@ -100,6 +101,21 @@ class _BookOrderViewState extends State<BookOrderView> {
       err = await oc.updatePending(widget.editOrder!, items, notes: _notes.text.trim());
     } else {
       err = await oc.book(shopId: _shopId, items: items, notes: _notes.text.trim());
+      if (err != null && err.startsWith('DUPLICATE:') && mounted) {
+        final again = await confirmDialog(
+          context,
+          'Same order already booked',
+          'Order #${err.substring(10)} for this shop with the same items was booked a few minutes ago.\n\n'
+              'To change it, open it from Orders and tap "Edit order". Book a second order anyway?',
+          ok: 'Book again',
+          color: AppColors.amber,
+        );
+        if (!again) {
+          setState(() => _saving = false);
+          return;
+        }
+        err = await oc.book(shopId: _shopId, items: items, notes: _notes.text.trim(), allowDuplicate: true);
+      }
       if (err == 'CREDIT_LIMIT' && mounted) {
         final cc = shops.creditCheck(_shopId, items.fold(0.0, (s, i) => s + i.amount));
         final send = await confirmDialog(
@@ -114,7 +130,7 @@ class _BookOrderViewState extends State<BookOrderView> {
           setState(() => _saving = false);
           return;
         }
-        err = await oc.book(shopId: _shopId, items: items, notes: _notes.text.trim(), requestOverride: true);
+        err = await oc.book(shopId: _shopId, items: items, notes: _notes.text.trim(), requestOverride: true, allowDuplicate: true);
       }
       if (err == 'BOOKER_LIMIT' && mounted) {
         final me = context.read<AuthController>().user!;
@@ -132,7 +148,7 @@ class _BookOrderViewState extends State<BookOrderView> {
           setState(() => _saving = false);
           return;
         }
-        err = await oc.book(shopId: _shopId, items: items, notes: _notes.text.trim(), requestOverride: true);
+        err = await oc.book(shopId: _shopId, items: items, notes: _notes.text.trim(), requestOverride: true, allowDuplicate: true);
       }
     }
     if (!mounted) return;
@@ -153,7 +169,27 @@ class _BookOrderViewState extends State<BookOrderView> {
 
   String? _cat;
 
+  /// Caps [v] to the bookable stock (qty + scheme free must fit). Returns the allowed qty.
+  int _cap(Product p, int v) {
+    final oc = context.read<OrderController>();
+    if (v <= 0 || !oc.stockRuleOn) return v;
+    final avail = oc.bookableStock(exceptOrderId: widget.editOrder?.id)[p.id] ?? 0;
+    int pieces(int q) {
+      final i = oc.buildItem(p, q);
+      return i.qty + i.freeQty;
+    }
+
+    if (pieces(v) <= avail) return v;
+    var q = v;
+    while (q > 0 && pieces(q) > avail) {
+      q--;
+    }
+    showSnack(context, q <= 0 ? '${p.name}: no stock available' : '${p.name}: only ${p.packLabel(avail)} available', error: true);
+    return q;
+  }
+
   void _setQty(Product p, int v) => setState(() {
+        v = _cap(p, v);
         if (v <= 0) {
           _cart.remove(p.id);
           _rates.remove(p.id);
@@ -280,6 +316,7 @@ class _BookOrderViewState extends State<BookOrderView> {
   }
 
   void _setQtyRaw(Product p, int v) {
+    v = _cap(p, v);
     if (v <= 0) {
       _cart.remove(p.id);
       _rates.remove(p.id);
@@ -307,6 +344,7 @@ class _BookOrderViewState extends State<BookOrderView> {
         .toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final pieces = items.fold(0, (s, i) => s + i.qty + i.freeQty);
+    final avail = oc.bookableStock(exceptOrderId: widget.editOrder?.id);
 
     return ShellPage(
       title: widget.editOrder != null ? 'Edit Order #${widget.editOrder!.no}' : 'Book Order',
@@ -433,7 +471,8 @@ class _BookOrderViewState extends State<BookOrderView> {
                     final q = _cart[p.id] ?? 0;
                     return _BookCard(
                       product: p,
-                      stock: inv.warehouseQty(p.id),
+                      stock: oc.stockRuleOn ? (avail[p.id] ?? 0) : inv.warehouseQty(p.id),
+                      stockLabel: oc.stockRuleOn ? 'Avail' : 'Stock',
                       qty: q,
                       step: _step(p),
                       rate: _rates[p.id] ?? p.tp,
@@ -549,6 +588,7 @@ class _BookOrderViewState extends State<BookOrderView> {
 class _BookCard extends StatelessWidget {
   final Product product;
   final int stock;
+  final String stockLabel;
   final int qty;
   final int step;
   final double rate;
@@ -560,6 +600,7 @@ class _BookCard extends StatelessWidget {
   const _BookCard({
     required this.product,
     required this.stock,
+    this.stockLabel = 'Stock',
     required this.qty,
     required this.step,
     required this.rate,
@@ -592,7 +633,7 @@ class _BookCard extends StatelessWidget {
               Positioned(
                 left: 6,
                 top: 6,
-                child: _pill(stock > 0 ? p.packLabel(stock) : 'No stock', stock > 0 ? Colors.black54 : AppColors.red),
+                child: _pill(stock > 0 ? '$stockLabel ${p.packLabel(stock)}' : 'Out of stock', stock > 0 ? Colors.black54 : AppColors.red),
               ),
               if (hasScheme)
                 Positioned(left: 6, bottom: 6, child: _pill('Scheme', AppColors.green)),

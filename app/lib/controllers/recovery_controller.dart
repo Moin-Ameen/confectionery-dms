@@ -83,6 +83,7 @@ class RecoveryController extends BaseController {
     required String shopId,
     required String orderId,
     required int billNo,
+    String billLabel = '',
     required double billAmount,
     required double amount,
   }) async {
@@ -91,7 +92,7 @@ class RecoveryController extends BaseController {
     final slip = await todaySlip(Session.userId);
     if (slip.status != SlipStatus.open) return 'Today\'s slip is already submitted';
     if (linesOf(slip.id).any((r) => r.orderId == orderId && orderId.isNotEmpty)) {
-      return 'Bill ${invoiceLabelOf(billNo)} is already on today\'s slip';
+      return 'Bill ${billLabel.isNotEmpty ? billLabel : invoiceLabelOf(billNo)} is already on today\'s slip';
     }
     final shop = shops.shop(shopId);
     final r = Recovery(
@@ -100,19 +101,20 @@ class RecoveryController extends BaseController {
       shopId: shopId,
       orderId: orderId,
       billNo: billNo,
+      billLabel: billLabel,
       khataNo: shop?.khataNo ?? '',
       billAmount: billAmount,
       amount: amount,
       slipId: slip.id,
     );
-    final loc = await tracking.checkIn(PingKind.recoveryCheckIn, r.id, 'Recovery bill ${invoiceLabelOf(billNo)} – ${shop?.name ?? ''}');
+    final loc = await tracking.checkIn(PingKind.recoveryCheckIn, r.id, 'Recovery bill ${r.label} – ${shop?.name ?? ''}');
     if (loc != null) {
       r.lat = loc.$1;
       r.lng = loc.$2;
     }
     await db.put(Col.recoveries, r.toMap());
     await log('created', 'Recovery', refId: r.id,
-        details: 'Bill ${invoiceLabelOf(billNo)} ${shop?.name ?? ''} ${AppConfig.currency} ${amount.toStringAsFixed(0)} (${r.status})');
+        details: 'Bill ${r.label} ${shop?.name ?? ''} ${AppConfig.currency} ${amount.toStringAsFixed(0)} (${r.status})');
     changed();
     return null;
   }
@@ -121,7 +123,7 @@ class RecoveryController extends BaseController {
     final s = slip(r.slipId);
     if (s != null && s.status != SlipStatus.open) return 'Slip already submitted';
     await db.delete(Col.recoveries, r.id);
-    await log('deleted', 'Recovery', refId: r.id, details: 'Bill ${invoiceLabelOf(r.billNo)}');
+    await log('deleted', 'Recovery', refId: r.id, details: 'Bill ${r.label}');
     changed();
     return null;
   }

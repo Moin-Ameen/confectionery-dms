@@ -146,6 +146,40 @@ class ShopController extends BaseController {
   }
 
   /// Credit limit given automatically to new shops (set by admin, synced to all phones).
+  // ---------------- Business rules (admin, Settings → Business rules) ----------------
+  Map<String, dynamic> get _general => db.get(Col.appSettings, 'general') ?? const {};
+  /// Bookers can book only the stock that is available (warehouse − already booked / invoiced).
+  bool get ruleBookStock => _general['ruleBookStock'] != false;
+  /// Owner / manager may still book without stock (e.g. goods arriving).
+  bool get ruleAdminNoStock => _general['ruleAdminNoStock'] == true;
+  /// A shop cannot return more than it bought in the last [ruleReturnDays] days.
+  bool get ruleReturnLimit => _general['ruleReturnLimit'] != false;
+  int get ruleReturnDays => toI(_general['ruleReturnDays']) > 0 ? toI(_general['ruleReturnDays']) : 90;
+
+  Future<void> setRule(String key, Object value) async {
+    final m = Map<String, dynamic>.from(db.get(Col.appSettings, 'general') ?? {'id': 'general'});
+    m['id'] = 'general';
+    m[key] = value;
+    await db.put(Col.appSettings, m);
+    await log('edited', 'Business rule', details: '$key = $value');
+    changed();
+  }
+
+  /// Recovered amount per bill. [approvedOnly] = only slips approved by cashier/admin (what the khata shows).
+  Map<String, double> recoveredByBill({bool approvedOnly = false}) {
+    final approvedSlips = approvedOnly
+        ? {for (final s in db.all(Col.slips)) if (s['status'] == 'approved') toS(s['id'])}
+        : const <String>{};
+    final out = <String, double>{};
+    for (final r in db.all(Col.recoveries)) {
+      final oid = toS(r['orderId']);
+      if (oid.isEmpty) continue;
+      if (approvedOnly && !approvedSlips.contains(toS(r['slipId']))) continue;
+      out[oid] = (out[oid] ?? 0) + toD(r['amount']);
+    }
+    return out;
+  }
+
   double get defaultCreditLimit => toD(db.get(Col.appSettings, 'general')?['defaultCreditLimit']);
 
   Future<void> setDefaultCreditLimit(double v) async {
@@ -183,13 +217,9 @@ class ShopController extends BaseController {
 
   /// Delivered bills of a shop that are not fully recovered (bill-wise).
   /// Every unpaid invoice of every shop (one pass) – for booker-wise outstanding.
+  /// Counts only approved recoveries, so it matches the shop khata ("By shop" tab).
   List<PendingBill> allPendingBills() {
-    final recovered = <String, double>{};
-    for (final r in db.all(Col.recoveries)) {
-      final oid = toS(r['orderId']);
-      if (oid.isEmpty) continue;
-      recovered[oid] = (recovered[oid] ?? 0) + toD(r['amount']);
-    }
+    final recovered = recoveredByBill(approvedOnly: true);
     final out = <PendingBill>[];
     for (final m in db.all(Col.orders)) {
       if (!OrderStatus.billed.contains(toS(m['status']))) continue;

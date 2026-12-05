@@ -72,7 +72,11 @@ Future<void> showMakeInvoiceSheet(BuildContext context, List<SaleOrder> orders) 
           }
         } else {
           final n = await oc.invoiceAll(orders, delivererFor);
-          if (n == 0) err = 'No invoice was made';
+          if (n < orders.length) {
+            err = n == 0
+                ? (oc.lastSkipReason.isEmpty ? 'No invoice was made' : oc.lastSkipReason)
+                : '$n invoices made, ${orders.length - n} skipped:\n${oc.lastSkipReason}';
+          }
         }
         busy = false;
         if (!c.mounted) return;
