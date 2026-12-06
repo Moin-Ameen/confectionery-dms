@@ -24,6 +24,8 @@ class PrintDoc {
   final bool isInvoice;
   final String qrData;
   final List<String> rowImageIds; // product photo per row ('' = none)
+  /// Short line per row for narrow receipts, e.g. "2 box x 200 (TP 220 -20)" ('' = use the columns).
+  final List<String> rowNotes;
 
   PrintDoc({
     required this.title,
@@ -37,6 +39,7 @@ class PrintDoc {
     this.isInvoice = false,
     this.qrData = '',
     this.rowImageIds = const [],
+    this.rowNotes = const [],
   }) : date = date ?? DateTime.now();
 }
 
@@ -377,12 +380,18 @@ class PdfService {
       line(),
       for (final p in d.partyLines) pw.Text(p, style: pw.TextStyle(fontSize: f(8))),
       if (d.partyLines.isNotEmpty) line(),
-      for (final r in d.rows) ...[
-        pw.Text(r.first, style: pw.TextStyle(fontSize: f(8.5), fontWeight: pw.FontWeight.bold)),
-        if (r.length > 1)
+      for (var ri = 0; ri < d.rows.length; ri++) ...[
+        pw.Text(d.rows[ri].first, style: pw.TextStyle(fontSize: f(8.5), fontWeight: pw.FontWeight.bold)),
+        if (d.rows[ri].length > 1)
           pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-            pw.Text(r.sublist(1, r.length - 1).where((e) => e.isNotEmpty && e != '0').join('  '), style: pw.TextStyle(fontSize: f(7.5))),
-            pw.Text(r.last, style: pw.TextStyle(fontSize: f(8.5))),
+            pw.Expanded(
+              child: pw.Text(
+                  ri < d.rowNotes.length && d.rowNotes[ri].isNotEmpty
+                      ? d.rowNotes[ri]
+                      : d.rows[ri].sublist(1, d.rows[ri].length - 1).where((e) => e.isNotEmpty && e != '0').join('  '),
+                  style: pw.TextStyle(fontSize: f(7.5))),
+            ),
+            pw.Text(d.rows[ri].last, style: pw.TextStyle(fontSize: f(8.5))),
           ]),
         pw.SizedBox(height: 2),
       ],

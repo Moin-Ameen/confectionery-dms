@@ -22,12 +22,28 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
   final isInvoice = o.isInvoiced || o.invoiceNo > 0;
   final shopName = shop?.name ?? '-';
 
+  // Discount details: shown when any rate differs from TP or a scheme % applies.
+  double finalRate(OrderItem i) => i.rate * (1 - i.discountPct / 100);
+  final rateChanged = o.items.any((i) => i.rateChanged);
+  final hasScheme = o.items.any((i) => i.discountPct > 0);
+  final detail = s.showDiscountDetails && (rateChanged || hasScheme);
+  String discCell(OrderItem i) {
+    final parts = <String>[];
+    final d = i.listRate - i.rate;
+    if (d > 0.0001) parts.add('-${num2(d)}');
+    if (d < -0.0001) parts.add('+${num2(-d)}');
+    if (i.discountPct > 0) parts.add('${num2(i.discountPct)}%');
+    return parts.isEmpty ? '-' : parts.join(' / ');
+  }
+
   final headers = <String>[
     'Item',
     'Qty',
     if (s.showFreeCol) 'Free',
-    if (s.showRateCol) 'Rate',
-    if (s.showDiscCol) 'Disc%',
+    if (detail) ...['Rate (TP)', 'Discount', 'Final rate'] else ...[
+      if (s.showRateCol) 'Rate',
+      if (s.showDiscCol) 'Disc%',
+    ],
     'Amount',
   ];
   final rows = <List<String>>[
@@ -36,11 +52,23 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
         inv.productName(i.productId),
         inv.product(i.productId)?.packLabel(i.qty) ?? '${i.qty}',
         if (s.showFreeCol) '${i.freeQty}',
-        if (s.showRateCol) num2(i.rate),
-        if (s.showDiscCol) num2(i.discountPct),
+        if (detail) ...[num2(i.listRate), discCell(i), num2(finalRate(i))] else ...[
+          if (s.showRateCol) num2(i.rate),
+          if (s.showDiscCol) num2(i.discountPct),
+        ],
         num0(i.amount),
       ]
   ];
+  final rowNotes = [
+    for (final i in o.items)
+      detail && (i.rateChanged || i.discountPct > 0)
+          ? '${inv.product(i.productId)?.packLabel(i.qty) ?? i.qty} x ${num2(finalRate(i))} (TP ${num2(i.listRate)} ${discCell(i)})'
+          : ''
+  ];
+  final atTp = o.items.fold(0.0, (t, i) => t + i.qty * i.listRate);
+  final rateDisc = o.items.fold(0.0, (t, i) => t + (i.listRate > i.rate ? i.qty * (i.listRate - i.rate) : 0));
+  final rateUp = o.items.fold(0.0, (t, i) => t + (i.rate > i.listRate ? i.qty * (i.rate - i.listRate) : 0));
+  final saved = rateDisc + o.itemDiscount + o.extraDiscount;
 
   final balance = isInvoice ? shops.outstanding(o.shopId) : 0.0;
   return PrintDoc(
@@ -50,6 +78,7 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
     isInvoice: isInvoice,
     qrData: isInvoice ? invoiceQrData(o, shopName) : '',
     rowImageIds: [for (final i in o.items) inv.product(i.productId)?.imageId ?? ''],
+    rowNotes: rowNotes,
     partyLines: [
       if (o.customerName.isNotEmpty) o.customerName,
       if (o.customerPhone.isNotEmpty) 'Phone: ${o.customerPhone}',
@@ -66,10 +95,16 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
     headers: headers,
     rows: rows,
     totals: [
-      MapEntry('Gross', money(o.gross)),
-      if (o.itemDiscount > 0) MapEntry('Scheme discount', money(o.itemDiscount)),
-      if (o.extraDiscount > 0) MapEntry('Extra discount', money(o.extraDiscount)),
+      if (detail) ...[
+        MapEntry('Total at TP', money(atTp)),
+        if (rateDisc > 0.5) MapEntry('Rate discount', '- ${money(rateDisc)}'),
+        if (rateUp > 0.5) MapEntry('Rate above TP', '+ ${money(rateUp)}'),
+      ] else
+        MapEntry('Gross', money(o.gross)),
+      if (o.itemDiscount > 0) MapEntry('Scheme discount', detail ? '- ${money(o.itemDiscount)}' : money(o.itemDiscount)),
+      if (o.extraDiscount > 0) MapEntry('Extra discount', detail ? '- ${money(o.extraDiscount)}' : money(o.extraDiscount)),
       MapEntry('Net amount', money(o.net)),
+      if (detail && saved > 0.5) MapEntry('You saved', money(saved)),
       if (o.counter && o.paidNow > 0) MapEntry('Paid', money(o.paidNow)),
       if (o.counter && o.net - o.paidNow > 0.5) MapEntry('Udhaar (credit)', money(o.net - o.paidNow)),
       if (isInvoice && s.showPrevBalance && o.shopId != 'walk-in') MapEntry('Previous balance', money(balance - (o.net - o.paidNow))),

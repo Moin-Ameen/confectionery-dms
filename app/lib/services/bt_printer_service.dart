@@ -87,10 +87,14 @@ class BtPrinterService {
     if (d.partyLines.isNotEmpty) line(sep);
 
     // rows: first col name on its own line, rest right aligned
-    for (final r in d.rows) {
+    for (var ri = 0; ri < d.rows.length; ri++) {
+      final r = d.rows[ri];
       if (r.isEmpty) continue;
       line(r.first);
-      if (r.length > 1) {
+      final note = ri < d.rowNotes.length ? d.rowNotes[ri] : '';
+      if (note.isNotEmpty) {
+        line(_pair(note, r.last));
+      } else if (r.length > 1) {
         final rest = r.sublist(1).join('  ');
         line(_right(rest));
       }

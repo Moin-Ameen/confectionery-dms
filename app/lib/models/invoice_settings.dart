@@ -28,6 +28,7 @@ class InvoiceSettings implements BaseModel {
   bool showPhotos;
   bool showFreeCol;
   bool showDiscCol;
+  bool showDiscountDetails; // TP, discount per unit, final rate + discount totals
   bool showRateCol;
   bool showPrevBalance;
   bool showBooker;
@@ -59,6 +60,7 @@ class InvoiceSettings implements BaseModel {
     this.showPhotos = false,
     this.showFreeCol = true,
     this.showDiscCol = true,
+    this.showDiscountDetails = true,
     this.showRateCol = true,
     this.showPrevBalance = true,
     this.showBooker = true,
@@ -104,6 +106,7 @@ class InvoiceSettings implements BaseModel {
         'showPhotos': showPhotos,
         'showFreeCol': showFreeCol,
         'showDiscCol': showDiscCol,
+        'showDiscountDetails': showDiscountDetails,
         'showRateCol': showRateCol,
         'showPrevBalance': showPrevBalance,
         'showBooker': showBooker,
@@ -139,6 +142,7 @@ class InvoiceSettings implements BaseModel {
       showPhotos: b('showPhotos', false),
       showFreeCol: b('showFreeCol', true),
       showDiscCol: b('showDiscCol', true),
+      showDiscountDetails: b('showDiscountDetails', true),
       showRateCol: b('showRateCol', true),
       showPrevBalance: b('showPrevBalance', true),
       showBooker: b('showBooker', true),

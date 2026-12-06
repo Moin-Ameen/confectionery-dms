@@ -359,6 +359,8 @@ class _InvoiceDesignerViewState extends State<InvoiceDesignerView> {
       _switch('Free pieces column', _s.showFreeCol, (v) => _s.showFreeCol = v),
       _switch('Rate column', _s.showRateCol, (v) => _s.showRateCol = v),
       _switch('Discount % column', _s.showDiscCol, (v) => _s.showDiscCol = v),
+      _switch('Discount details', _s.showDiscountDetails, (v) => _s.showDiscountDetails = v,
+          sub: 'When a rate is reduced: TP, discount, final rate and "You saved"'),
       _switch('Previous & total khata balance', _s.showPrevBalance, (v) => _s.showPrevBalance = v),
       _switch('Booker name', _s.showBooker, (v) => _s.showBooker = v),
       _switch('Delivery person name', _s.showSalesman, (v) => _s.showSalesman = v),

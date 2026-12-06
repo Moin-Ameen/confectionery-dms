@@ -312,8 +312,10 @@ class OrderDetailView extends StatelessWidget {
                     ),
                     if (i.rateChanged)
                       Text(
-                        'Rate changed: TP ${num2(i.listRate)} → ${num2(i.rate)} '
-                        '(${((i.listRate - i.rate) / (i.listRate == 0 ? 1 : i.listRate) * 100).toStringAsFixed(1)}% less)',
+                        i.rate < i.listRate
+                            ? 'TP ${num2(i.listRate)} − discount ${num2(i.listRate - i.rate)} = ${num2(i.rate)} '
+                                '(saved ${num0((i.listRate - i.rate) * i.qty)})'
+                            : 'TP ${num2(i.listRate)} + ${num2(i.rate - i.listRate)} = ${num2(i.rate)} (above TP)',
                         style: const TextStyle(fontSize: 12, color: AppColors.purple, fontWeight: FontWeight.w600),
                       ),
                   ]),
