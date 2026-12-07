@@ -115,7 +115,8 @@ class SlipDetailView extends StatelessWidget {
       totals: [
         MapEntry('Total (${sum.bills} bills)', money(sum.totalBill)),
         MapEntry('Recovered', money(sum.totalRecovered)),
-        MapEntry('Pending', money(sum.pending)),
+        MapEntry('Baqi on these bills', money(sum.pending)),
+        MapEntry('Total pending (all bills)', money(shops.pendingOfUser(s.salesmanId))),
         if (s.status != SlipStatus.open) MapEntry('Cash handed', money(s.cashHanded)),
         if (s.status == SlipStatus.approved) MapEntry('Cash received', money(s.cashReceived)),
         if (s.status != SlipStatus.open)
@@ -135,6 +136,7 @@ class SlipDetailView extends StatelessWidget {
     final s = rc.slip(slipId);
     if (s == null) return const Scaffold(body: EmptyState(text: 'Slip not found'));
     final sum = rc.summary(s);
+    final totalPending = shops.pendingOfUser(s.salesmanId);
     final canApprove = auth.can(Scr.slips, PermAction.approve) && s.status == SlipStatus.submitted;
 
     return Scaffold(
@@ -159,48 +161,40 @@ class SlipDetailView extends StatelessWidget {
           ]),
         ).entrance(0),
         const Gap(),
-        // Slip table
-        AppCard(
-          padding: const EdgeInsets.all(8),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DataTable(
-              columnSpacing: 18,
-              headingRowHeight: 38,
-              dataRowMinHeight: 36,
-              dataRowMaxHeight: 44,
-              columns: const [
-                DataColumn(label: Text('Shop')),
-                DataColumn(label: Text('Bill')),
-                DataColumn(label: Text('Khata')),
-                DataColumn(label: Text('Amount'), numeric: true),
-                DataColumn(label: Text('Recovered'), numeric: true),
-                DataColumn(label: Text('Status')),
-              ],
-              rows: [
-                for (final r in sum.lines)
-                  DataRow(cells: [
-                    DataCell(Text(shops.shopName(r.shopId))),
-                    DataCell(Text(r.label)),
-                    DataCell(Text(r.khataNo)),
-                    DataCell(Text(num0(r.billAmount))),
-                    DataCell(Text(num0(r.amount))),
-                    DataCell(StatusChip(r.status)),
-                  ]),
-                DataRow(
-                  color: WidgetStatePropertyAll(AppColors.blue.withValues(alpha: 0.08)),
-                  cells: [
-                    DataCell(Text('Total (${sum.bills} bills)', style: const TextStyle(fontWeight: FontWeight.w700))),
-                    const DataCell(Text('')),
-                    const DataCell(Text('')),
-                    DataCell(Text(num0(sum.totalBill), style: const TextStyle(fontWeight: FontWeight.w700))),
-                    DataCell(Text(num0(sum.totalRecovered), style: const TextStyle(fontWeight: FontWeight.w700))),
-                    DataCell(Text('Pending ${num0(sum.pending)}', style: const TextStyle(fontSize: 12))),
-                  ],
-                ),
-              ],
+        // Slip bills – one card per bill (no side scrolling)
+        for (var i = 0; i < sum.lines.length; i++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: AppCard(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(
+                    child: Text(shops.shopName(sum.lines[i].shopId),
+                        style: const TextStyle(fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
+                  ),
+                  StatusChip(sum.lines[i].status),
+                ]),
+                Text('${sum.lines[i].label}${sum.lines[i].khataNo.isNotEmpty ? ' · Khata ${sum.lines[i].khataNo}' : ''}',
+                    style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                const Gap(8),
+                Row(children: [
+                  _cell('Bill', num0(sum.lines[i].billAmount)),
+                  _cell('Recovered', num0(sum.lines[i].amount), color: AppColors.green),
+                  _cell('Baqi', num0(sum.lines[i].pending), color: sum.lines[i].pending > 0.5 ? AppColors.amber : AppColors.muted),
+                ]),
+              ]),
             ),
           ),
+        AppCard(
+          gradient: AppColors.soft(AppColors.navy),
+          child: Column(children: [
+            _totalRow('Bills on this slip (${sum.bills})', money(sum.totalBill)),
+            _totalRow('Recovered', money(sum.totalRecovered)),
+            _totalRow('Baqi on these bills', money(sum.pending)),
+            const Divider(color: Colors.white24, height: 18),
+            _totalRow('${users.nameOf(s.salesmanId)} – total pending (all bills)', money(totalPending), big: true),
+          ]),
         ),
         const Gap(),
         AppCard(
@@ -249,3 +243,19 @@ class SlipDetailView extends StatelessWidget {
     );
   }
 }
+
+Widget _cell(String k, String v, {Color? color}) => Expanded(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(k, style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+        Text(v, style: TextStyle(fontWeight: FontWeight.w700, color: color)),
+      ]),
+    );
+
+Widget _totalRow(String k, String v, {bool big = false}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(child: Text(k, style: TextStyle(color: Colors.white.withValues(alpha: big ? 1 : 0.8), fontWeight: big ? FontWeight.w700 : null))),
+        const SizedBox(width: 10),
+        Text(v, style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: big ? 18 : 14)),
+      ]),
+    );

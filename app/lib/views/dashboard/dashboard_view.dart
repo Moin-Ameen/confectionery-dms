@@ -132,11 +132,6 @@ class DashboardView extends StatelessWidget {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Row(children: [
                       Expanded(child: _DayTile(icon: Icons.storefront_rounded, label: 'My shops', value: '$myRouteShops', color: AppColors.navy)),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _DayTile(
-                            icon: Icons.alt_route_rounded, label: 'My routes', value: '${u.allRouteIds.length}', color: AppColors.teal),
-                      ),
                       if (u.vanName.isNotEmpty) ...[
                         const SizedBox(width: 10),
                         Expanded(child: _DayTile(icon: Icons.local_shipping_rounded, label: 'Van', value: u.vanName, color: AppColors.amber)),
@@ -156,21 +151,6 @@ class DashboardView extends StatelessWidget {
                             backgroundColor: AppColors.green,
                             side: BorderSide.none,
                             visualDensity: VisualDensity.compact,
-                          ),
-                      ]),
-                    const Gap(12),
-                    const Text('All my routes', style: TextStyle(fontSize: 12, color: AppColors.muted, fontWeight: FontWeight.w600)),
-                    const Gap(6),
-                    if (u.allRouteIds.isEmpty)
-                      const Text('Not assigned – ask admin', style: TextStyle(color: AppColors.red, fontWeight: FontWeight.w600))
-                    else
-                      Wrap(spacing: 6, runSpacing: 6, children: [
-                        for (final id in u.allRouteIds)
-                          Chip(
-                            label: Text(shops.routeName(id)),
-                            visualDensity: VisualDensity.compact,
-                            side: BorderSide(color: AppColors.navy.withValues(alpha: 0.15)),
-                            backgroundColor: AppColors.navy.withValues(alpha: 0.05),
                           ),
                       ]),
                   ]),

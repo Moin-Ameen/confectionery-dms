@@ -230,6 +230,20 @@ class ShopController extends BaseController {
     return out;
   }
 
+  /// Everything still owed on bills booked / delivered by [userId] (all recoveries counted, incl. today's slip).
+  double pendingOfUser(String userId) {
+    final rec = recoveredByBill();
+    var t = 0.0;
+    for (final m in db.all(Col.orders)) {
+      if (!OrderStatus.billed.contains(toS(m['status']))) continue;
+      if (toS(m['bookerId']) != userId && toS(m['salesmanId']) != userId) continue;
+      final o = SaleOrder.fromMap(m);
+      final left = o.net - o.paidNow - (rec[o.id] ?? 0);
+      if (left > 0.5) t += left;
+    }
+    return t;
+  }
+
   List<PendingBill> pendingBills(String shopId) {
     final recovered = <String, double>{};
     for (final r in db.all(Col.recoveries)) {

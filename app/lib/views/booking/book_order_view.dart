@@ -36,7 +36,6 @@ class _BookOrderViewState extends State<BookOrderView> {
   _Unit _unit = _Unit.box;
   final _notes = TextEditingController();
   bool _saving = false;
-  bool _onlySelected = false;
 
   @override
   void initState() {
@@ -167,7 +166,6 @@ class _BookOrderViewState extends State<BookOrderView> {
     }
   }
 
-  String? _cat;
 
   /// Caps [v] to the bookable stock (qty + scheme free must fit). Returns the allowed qty.
   int _cap(Product p, int v) {
@@ -315,6 +313,23 @@ class _BookOrderViewState extends State<BookOrderView> {
     );
   }
 
+  /// e.g. "24+1 Free (1 box)" / "5% off 12+" / "3% off" – what the scheme actually gives.
+  String _schemeText(Product p, ShopController shops) {
+    final list = shops.schemes.where((s) => s.active && (s.productId == p.id || s.productId.isEmpty)).toList()
+      ..sort((a, b) => (a.productId.isEmpty ? 1 : 0) - (b.productId.isEmpty ? 1 : 0));
+    if (list.isEmpty) return '';
+    final s = list.first;
+    switch (s.type) {
+      case SchemeType.free:
+        final pack = s.minQty >= p.piecesPerBox && p.piecesPerBox > 1 ? ' (${p.packLabel(s.minQty)})' : '';
+        return '${s.minQty}+${s.freeQty} Free$pack';
+      case SchemeType.slab:
+        return '${num2(s.percent)}% off ${s.minQty}+ pcs';
+      case SchemeType.discount:
+        return '${num2(s.percent)}% off';
+    }
+  }
+
   void _setQtyRaw(Product p, int v) {
     v = _cap(p, v);
     if (v <= 0) {
@@ -335,12 +350,8 @@ class _BookOrderViewState extends State<BookOrderView> {
     final total = items.fold(0.0, (s, i) => s + i.amount);
     final cc = shop == null ? null : shops.creditCheck(shop.id, total);
     final all = inv.myProducts;
-    final cats = <String>{for (final p in all) if (p.category.trim().isNotEmpty) p.category.trim()}.toList()..sort();
     final products = all
-        .where((p) =>
-            (_q.isEmpty || p.name.toLowerCase().contains(_q) || p.category.toLowerCase().contains(_q)) &&
-            (_cat == null || p.category.trim() == _cat) &&
-            (!_onlySelected || (_cart[p.id] ?? 0) > 0))
+        .where((p) => _q.isEmpty || p.name.toLowerCase().contains(_q) || p.category.toLowerCase().contains(_q))
         .toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final pieces = items.fold(0, (s, i) => s + i.qty + i.freeQty);
@@ -426,30 +437,6 @@ class _BookOrderViewState extends State<BookOrderView> {
                 onSelectionChanged: (s) => setState(() => _unit = s.first),
               ),
             ]),
-            SizedBox(
-              height: 46,
-              child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.only(top: 6), children: [
-                if (items.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: FilterChip(
-                      avatar: const Icon(Icons.shopping_cart_rounded, size: 16),
-                      label: Text('Selected (${items.length})'),
-                      selected: _onlySelected,
-                      onSelected: (v) => setState(() => _onlySelected = v),
-                    ),
-                  ),
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(label: Text('All (${all.length})'), selected: _cat == null, onSelected: (_) => setState(() => _cat = null)),
-                ),
-                for (final c in cats)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(label: Text(c), selected: _cat == c, onSelected: (_) => setState(() => _cat = c)),
-                  ),
-              ]),
-            ),
             const SizedBox(height: 6),
           ]),
         ),
@@ -478,7 +465,7 @@ class _BookOrderViewState extends State<BookOrderView> {
                       rate: _rates[p.id] ?? p.tp,
                       rateChanged: _rates.containsKey(p.id),
                       amount: q > 0 ? oc.buildItem(p, q, rate: _rates[p.id]).amount : 0,
-                      hasScheme: shops.schemes.any((s) => s.active && (s.productId.isEmpty || s.productId == p.id)),
+                      schemeText: _schemeText(p, shops),
                       onQty: (v) => _setQty(p, v),
                       onRate: () => _editRate(p, oc),
                     );
@@ -594,7 +581,7 @@ class _BookCard extends StatelessWidget {
   final double rate;
   final bool rateChanged;
   final double amount;
-  final bool hasScheme;
+  final String schemeText; // '' = no scheme
   final ValueChanged<int> onQty;
   final VoidCallback onRate;
   const _BookCard({
@@ -606,7 +593,7 @@ class _BookCard extends StatelessWidget {
     required this.rate,
     required this.rateChanged,
     required this.amount,
-    required this.hasScheme,
+    required this.schemeText,
     required this.onQty,
     required this.onRate,
   });
@@ -635,8 +622,8 @@ class _BookCard extends StatelessWidget {
                 top: 6,
                 child: _pill(stock > 0 ? '$stockLabel ${p.packLabel(stock)}' : 'Out of stock', stock > 0 ? Colors.black54 : AppColors.red),
               ),
-              if (hasScheme)
-                Positioned(left: 6, bottom: 6, child: _pill('Scheme', AppColors.green)),
+              if (schemeText.isNotEmpty)
+                Positioned(left: 6, right: 6, bottom: 6, child: Align(alignment: Alignment.centerLeft, child: _pill(schemeText, AppColors.green))),
               if (inCart)
                 Positioned(
                   right: 6,
