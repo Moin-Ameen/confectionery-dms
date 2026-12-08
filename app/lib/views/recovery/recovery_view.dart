@@ -42,7 +42,7 @@ class _RecoveryViewState extends State<RecoveryView> {
     if (me.routeId.isNotEmpty) {
       list = [...list.where((s) => s.routeId == me.routeId), ...list.where((s) => s.routeId != me.routeId)];
     }
-    final balances = rc.accounts.allShopBalances();
+    final balances = context.read<ShopController>().myShopBalances();
     final shop = await pickFromList<Shop>(
       context,
       title: 'Recovery from shop',

@@ -127,7 +127,8 @@ class AuthController extends BaseController {
     final u = Session.user;
     if (u == null) return {};
     if (u.role == UserRole.owner) return defaultPermissions(UserRole.owner);
-    return u.customPermissions ? u.permissions : defaultPermissions(u.role);
+    final p = u.customPermissions ? u.permissions : defaultPermissions(u.role);
+    return u.role.isField ? limitFieldPermissions(p) : p;
   }
 
   bool can(String screen, [String action = PermAction.view]) => _perms.contains('$screen:$action');

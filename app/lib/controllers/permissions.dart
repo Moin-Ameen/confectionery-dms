@@ -206,3 +206,22 @@ Set<String> defaultPermissions(UserRole role) {
       });
   }
 }
+
+/// Company-wide screens a booker / salesman must never open, even if ticked in custom permissions
+/// (they show every shop's / booker's money or company settings).
+const fieldBlockedScreens = {
+  Scr.companies, Scr.purchases, Scr.stock, Scr.adjust, Scr.alerts,
+  Scr.creditLimits, Scr.previousBills, Scr.counterSale, Scr.loadSheets, Scr.slips,
+  Scr.chartAccounts, Scr.vouchers, Scr.ledgers, Scr.cashbook, Scr.expenses, Scr.finReports,
+  Scr.performance, Scr.commission, Scr.liveMap, Scr.routeHistory, Scr.gpsAlerts,
+  Scr.users, Scr.activityLog, Scr.invoiceDesign, Scr.backup,
+};
+
+/// Field users: drop blocked screens and every approve right; products / settings stay view-only.
+Set<String> limitFieldPermissions(Set<String> perms) => {
+      for (final p in perms)
+        if (!fieldBlockedScreens.contains(p.split(':').first) &&
+            !p.endsWith(':${PermAction.approve}') &&
+            !((p.startsWith('${Scr.products}:') || p.startsWith('${Scr.settings}:')) && !p.endsWith(':${PermAction.view}')))
+          p
+    };

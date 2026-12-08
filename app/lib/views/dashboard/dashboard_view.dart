@@ -470,19 +470,19 @@ class _RouteCredit extends StatelessWidget {
   Widget build(BuildContext context) {
     final shops = context.watch<ShopController>();
     final acc = context.watch<AccountsController>();
-    final list = shops.myActiveShops;
-    final bal = acc.allShopBalances();
+    final bal = shops.myShopBalances();
     var total = 0.0;
     var over = 0;
     var withBal = 0;
-    for (final s in list) {
-      final b = bal[s.id] ?? 0;
-      total += b;
-      if (b > 0.5) withBal++;
-      if (s.creditLimit > 0 && b > s.creditLimit) over++;
+    for (final e in bal.entries) {
+      if (e.value <= 0.5) continue;
+      total += e.value;
+      withBal++;
+      final s = shops.shop(e.key);
+      if (s != null && s.creditLimit > 0 && e.value > s.creditLimit) over++;
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const SectionTitle('My route credit'),
+      const SectionTitle('My credit (my bills)'),
       AppCard(
         onTap: () => openScreen(Scr.outstanding),
         child: Row(children: [

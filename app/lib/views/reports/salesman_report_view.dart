@@ -25,7 +25,7 @@ class _SalesmanReportViewState extends State<SalesmanReportView> {
     final rep = context.watch<ReportController>();
     final users = context.watch<UserController>();
     final me = context.watch<AuthController>().user!;
-    final list = me.role == UserRole.salesman ? [me] : users.salesmen;
+    final list = me.role.isField ? [me] : users.salesmen;
     final rows = list.map((u) => rep.salesmanDay(u, _day)).toList();
     double t(double Function(SalesmanDay) f) => rows.fold(0.0, (s, r) => s + f(r));
 

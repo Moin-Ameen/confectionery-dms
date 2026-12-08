@@ -116,7 +116,7 @@ class _OutstandingViewState extends State<OutstandingView> with SingleTickerProv
 
     // ---- by shop ----
     final List<AgingRow> shopRows;
-    if (_range == null) {
+    if (_range == null && !shops.isScoped) {
       shopRows = rc.aging().where((r) => shopOk(r.shopId)).toList();
     } else {
       final g = <String, _Group>{};

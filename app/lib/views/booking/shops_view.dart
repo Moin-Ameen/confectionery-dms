@@ -38,7 +38,7 @@ class _ShopsViewState extends State<ShopsView> {
       _init = true;
       // own portal: list already has only this user's routes
     }
-    final balances = acc.allShopBalances();
+    final balances = shops.myShopBalances();
     final list = shops.myShops
         .where((s) =>
             (_route == null || s.routeId == _route) &&
@@ -193,7 +193,7 @@ class ShopDetailView extends StatelessWidget {
             KV('Area', s.area.isEmpty ? '-' : s.area),
             KV('Khata no.', s.khataNo.isEmpty ? '-' : s.khataNo),
             KV('Credit limit', s.creditLimit > 0 ? money(s.creditLimit) : 'No limit'),
-            KV('Available credit', cc.hasLimit ? money(cc.available) : 'Unlimited', bold: true),
+            if (cc.showAvailable) KV('Available credit', cc.hasLimit ? money(cc.available) : 'Unlimited', bold: true),
             KV('GPS location', s.lat == null ? 'Not saved' : '${s.lat!.toStringAsFixed(5)}, ${s.lng!.toStringAsFixed(5)}'),
           ]),
         ).entrance(1),
@@ -208,6 +208,7 @@ class ShopDetailView extends StatelessWidget {
               ),
             ),
           if (auth.can(Scr.booking, PermAction.add)) const Gap(),
+          if (!shops.isScoped) // full khata = every booker's entries → office staff only
           Expanded(
             child: OutlinedButton.icon(
               icon: const Icon(Icons.menu_book_rounded),

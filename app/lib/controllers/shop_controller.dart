@@ -7,16 +7,25 @@ import 'accounts_controller.dart';
 import 'base_controller.dart';
 
 class CreditCheck {
-  final double outstanding;
+  /// Full shop khata – used for the limit rules (never shown to a booker / salesman).
+  final double realOutstanding;
   final double limit;
   final double orderAmount;
-  CreditCheck(this.outstanding, this.limit, this.orderAmount);
+
+  /// What the user may see: a booker / salesman sees only his own bills of this shop.
+  final double outstanding;
+  final bool scoped;
+  CreditCheck(this.realOutstanding, this.limit, this.orderAmount, {double? mine})
+      : outstanding = mine ?? realOutstanding,
+        scoped = mine != null;
 
   bool get hasLimit => limit > 0;
   double get afterOrder => outstanding + orderAmount;
-  bool get exceeds => hasLimit && afterOrder > limit;
-  bool get nearLimit => hasLimit && !exceeds && afterOrder > limit * 0.85;
-  double get available => hasLimit ? (limit - outstanding).clamp(0, double.infinity).toDouble() : double.infinity;
+  bool get exceeds => hasLimit && realOutstanding + orderAmount > limit;
+  bool get nearLimit => hasLimit && !exceeds && realOutstanding + orderAmount > limit * 0.85;
+  /// Hidden from bookers (it would reveal other bookers' amounts).
+  bool get showAvailable => !scoped;
+  double get available => hasLimit ? (limit - realOutstanding).clamp(0, double.infinity).toDouble() : double.infinity;
 }
 
 class PendingBill {
@@ -135,15 +144,8 @@ class ShopController extends BaseController {
   }
 
   /// Total outstanding of a booker's shops (for the booker credit limit).
-  double userExposure(AppUser u) {
-    final ids = u.allRouteIds;
-    final bal = accounts.allShopBalances();
-    var t = 0.0;
-    for (final s in shops) {
-      if (ids.contains(s.routeId)) t += bal[s.id] ?? 0;
-    }
-    return t;
-  }
+  /// A booker's own udhaar in the market: pending on bills he booked / delivered (for his credit limit).
+  double userExposure(AppUser u) => pendingOfUser(u.id);
 
   /// Credit limit given automatically to new shops (set by admin, synced to all phones).
   // ---------------- Business rules (admin, Settings → Business rules) ----------------
@@ -212,8 +214,33 @@ class ShopController extends BaseController {
 
   CreditCheck creditCheck(String shopId, double orderAmount) {
     final s = shop(shopId);
-    return CreditCheck(outstanding(shopId), s?.creditLimit ?? 0, orderAmount);
+    return CreditCheck(outstanding(shopId), s?.creditLimit ?? 0, orderAmount, mine: isScoped ? myOutstanding(shopId) : null);
   }
+
+  // ---------------- Booker / salesman privacy ----------------
+  /// Field users (booker / salesman) see only their own bills, never another booker's.
+  bool get isScoped => Session.user?.role.isField ?? false;
+
+  bool _ownsOrder(Map<String, dynamic> m) {
+    final me = Session.userId;
+    return toS(m['bookerId']) == me || toS(m['salesmanId']) == me;
+  }
+
+  /// Shop balances the current user may see: full khata for office staff, own bills for field users.
+  Map<String, double> myShopBalances() {
+    if (!isScoped) return accounts.allShopBalances();
+    final rec = recoveredByBill();
+    final out = <String, double>{};
+    for (final m in db.all(Col.orders)) {
+      if (!OrderStatus.billed.contains(toS(m['status'])) || !_ownsOrder(m)) continue;
+      final o = SaleOrder.fromMap(m);
+      final left = o.net - o.paidNow - (rec[o.id] ?? 0);
+      if (left > 0.5) out[o.shopId] = (out[o.shopId] ?? 0) + left;
+    }
+    return out;
+  }
+
+  double myOutstanding(String shopId) => isScoped ? (myShopBalances()[shopId] ?? 0) : outstanding(shopId);
 
   /// Delivered bills of a shop that are not fully recovered (bill-wise).
   /// Every unpaid invoice of every shop (one pass) – for booker-wise outstanding.
@@ -221,8 +248,10 @@ class ShopController extends BaseController {
   List<PendingBill> allPendingBills() {
     final recovered = recoveredByBill(approvedOnly: true);
     final out = <PendingBill>[];
+    final scoped = isScoped;
     for (final m in db.all(Col.orders)) {
       if (!OrderStatus.billed.contains(toS(m['status']))) continue;
+      if (scoped && !_ownsOrder(m)) continue;
       final o = SaleOrder.fromMap(m);
       final pb = PendingBill(o, recovered[o.id] ?? 0);
       if (pb.pending > 0.5) out.add(pb);
@@ -252,8 +281,10 @@ class ShopController extends BaseController {
       recovered[oid] = (recovered[oid] ?? 0) + toD(r['amount']);
     }
     final out = <PendingBill>[];
+    final scoped = isScoped;
     for (final m in db.all(Col.orders)) {
       if (toS(m['shopId']) != shopId || !OrderStatus.billed.contains(toS(m['status']))) continue;
+      if (scoped && !_ownsOrder(m)) continue; // a booker never sees another booker's bill
       final o = SaleOrder.fromMap(m);
       final pb = PendingBill(o, recovered[o.id] ?? 0);
       if (pb.pending > 0.5) out.add(pb);

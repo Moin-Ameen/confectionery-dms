@@ -44,7 +44,7 @@ class _CreditHistory extends StatelessWidget {
           child: Row(children: [
             _cell('Outstanding', money(cc.outstanding)),
             _cell('Limit', cc.hasLimit ? money(cc.limit) : 'None'),
-            _cell('Available', cc.hasLimit ? money(cc.available) : '—'),
+            _cell('Available', cc.hasLimit && cc.showAvailable ? money(cc.available) : '—'),
           ]),
         ),
         const Gap(8),
@@ -75,8 +75,9 @@ class _CreditHistory extends StatelessWidget {
             subtitle: Text('Bill ${num0(b.order.net)} · received ${num0(b.recovered)}'),
             trailing: Text(num0(b.pending), style: const TextStyle(fontWeight: FontWeight.w700)),
           ),
-        const SectionTitle('Recent khata entries'),
-        if (recent.isEmpty) const Text('No entries yet', style: TextStyle(color: AppColors.muted)),
+        if (!shops.isScoped) const SectionTitle('Recent khata entries'),
+        if (!shops.isScoped && recent.isEmpty) const Text('No entries yet', style: TextStyle(color: AppColors.muted)),
+        if (!shops.isScoped)
         for (final r in recent)
           ListTile(
             dense: true,

@@ -216,7 +216,7 @@ class _DeliveryEditViewState extends State<DeliveryEditView> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(shops.shopName(o.shopId), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 16)),
-                Text('Khata balance ${money(shops.outstanding(o.shopId))}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                Text('${shops.isScoped ? 'My bills' : 'Khata balance'} ${money(shops.myOutstanding(o.shopId))}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
               ]),
             ),
             Text(money(o.net), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 18)),
