@@ -51,13 +51,16 @@ class Scr {
   static const invoiceDesign = 'invoiceDesign';
   static const settings = 'settings';
   static const backup = 'backup';
+  static const bookerCredit = 'bookerCredit';
+  static const bookerReport = 'bookerReport';
+  static const supplierPayable = 'supplierPayable';
   static const dataCleanup = 'dataCleanup';
 
   static const all = [
     dashboard, products, companies, purchases, stock, vanStock, adjust, alerts,
     routes, shops, creditLimits, previousBills, booking, schemes, counterSale, orders, invoices, loadSheets, delivery, returns,
     recovery, slips, outstanding, chartAccounts, vouchers, ledgers, cashbook, expenses, finReports,
-    salesmanReport, performance, commission, liveMap, routeHistory, gpsAlerts, users, activityLog, invoiceDesign, backup, dataCleanup, settings,
+    salesmanReport, performance, commission, liveMap, routeHistory, gpsAlerts, users, activityLog, invoiceDesign, backup, dataCleanup, settings, bookerCredit, bookerReport, supplierPayable,
   ];
 
   static const titles = {
@@ -100,6 +103,9 @@ class Scr {
     activityLog: 'Activity Log',
     invoiceDesign: 'Invoice Designer',
     backup: 'Data Backup',
+    bookerCredit: 'Booker Credit',
+    bookerReport: 'Booker Daily Report',
+    supplierPayable: 'Supplier Payable',
     dataCleanup: 'Data Cleanup',
     settings: 'Settings & Sync',
   };
@@ -145,6 +151,9 @@ Set<String> defaultPermissions(UserRole role) {
         Scr.slips: _vap,
         Scr.invoices: _v,
         Scr.purchases: _v,
+        Scr.supplierPayable: _va,
+        Scr.bookerCredit: _v,
+        Scr.bookerReport: _v,
         Scr.returns: _v,
         Scr.salesmanReport: _v,
         Scr.performance: _v,
@@ -162,6 +171,7 @@ Set<String> defaultPermissions(UserRole role) {
         Scr.outstanding: _v,
         Scr.ledgers: _v,
         Scr.salesmanReport: _v,
+        Scr.bookerReport: _v,
         Scr.settings: _v,
       });
     case UserRole.storekeeper:
@@ -217,7 +227,7 @@ const fieldBlockedScreens = {
   Scr.creditLimits, Scr.previousBills, Scr.counterSale, Scr.loadSheets, Scr.slips,
   Scr.chartAccounts, Scr.vouchers, Scr.ledgers, Scr.cashbook, Scr.expenses, Scr.finReports,
   Scr.performance, Scr.commission, Scr.liveMap, Scr.routeHistory, Scr.gpsAlerts,
-  Scr.users, Scr.activityLog, Scr.invoiceDesign, Scr.backup, Scr.dataCleanup,
+  Scr.users, Scr.activityLog, Scr.invoiceDesign, Scr.backup, Scr.dataCleanup, Scr.bookerCredit, Scr.supplierPayable,
 };
 
 /// Field users: drop blocked screens and every approve right; products / settings stay view-only.

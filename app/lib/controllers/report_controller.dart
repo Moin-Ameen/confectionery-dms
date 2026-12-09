@@ -2,6 +2,7 @@ import '../models/base_model.dart';
 import '../models/order.dart';
 import '../models/recovery.dart';
 import '../models/user.dart';
+import '../services/local_db.dart';
 import 'accounts_controller.dart';
 import 'base_controller.dart';
 import 'inventory_controller.dart';
@@ -53,6 +54,34 @@ class SalesmanDay {
   final double shortExcess; // + short, - excess
   final String slipStatus;
   SalesmanDay(this.user, this.invoices, this.sale, this.recovery, this.returns, this.cashHanded, this.shortExcess, this.slipStatus);
+}
+
+class BookerDay {
+  final AppUser user;
+  final int orders;
+  final double booked;
+  final int productiveShops;
+  final int routeShops;
+  final int invoices;
+  final double invoiced;
+  final double rateDiscount;
+  final double recovery;
+  final double returns;
+  final double marketPending;
+  BookerDay(this.user, this.orders, this.booked, this.productiveShops, this.routeShops, this.invoices, this.invoiced,
+      this.rateDiscount, this.recovery, this.returns, this.marketPending);
+}
+
+/// One line of a booker's credit history (bill +, recovery −, return as info).
+class HistoryRow {
+  final DateTime date;
+  final String kind; // bill / old / recovery / return
+  final String label;
+  final String shopId;
+  final double amount; // + adds to his market udhaar, − reduces it (0 = info only)
+  final double info; // amount shown for info rows (returns)
+  double balance = 0;
+  HistoryRow(this.date, this.kind, this.label, this.shopId, this.amount, {this.info = 0});
 }
 
 class PerfRow {
@@ -150,6 +179,70 @@ class ReportController extends BaseController {
       (sum == null || slip!.status == SlipStatus.open) ? 0 : sum.shortExcess,
       slip?.status ?? '-',
     );
+  }
+
+  BookerDay bookerDay(AppUser b, DateTime day) {
+    final k = dayKey(day);
+    final all = orders.orders;
+    final booked = all.where((o) =>
+        o.bookerId == b.id &&
+        dayKey(o.date) == k &&
+        o.status != OrderStatus.rejected &&
+        o.status != OrderStatus.cancelled);
+    final inv = all.where((o) => o.bookerId == b.id && o.invoicedAt != null && dayKey(o.invoicedAt!) == k && o.isInvoiced);
+    var rateDisc = 0.0;
+    for (final o in booked) {
+      for (final i in o.items) {
+        if (i.listRate > i.rate) rateDisc += (i.listRate - i.rate) * i.qty;
+      }
+    }
+    final routeShops = shops.shops.where((s) => s.active && b.allRouteIds.contains(s.routeId)).length;
+    return BookerDay(
+      b,
+      booked.length,
+      booked.fold(0.0, (a, o) => a + o.net),
+      booked.map((o) => o.shopId).toSet().length,
+      routeShops,
+      inv.length,
+      inv.fold(0.0, (a, o) => a + o.net),
+      rateDisc,
+      recovery.recoveredOn(day, salesmanId: b.id),
+      returns.totalOn(day, userId: b.id),
+      shops.pendingOfUser(b.id),
+    );
+  }
+
+  /// Every bill and recovery of a booker / salesman, oldest first, with running market balance.
+  List<HistoryRow> bookerHistory(String userId, {DateTime? from, DateTime? to}) {
+    final rows = <HistoryRow>[];
+    final mine = <String>{};
+    for (final m in db.all(Col.orders)) {
+      final st = toS(m['status']);
+      if (!OrderStatus.billed.contains(st)) continue;
+      if (toS(m['bookerId']) != userId && toS(m['salesmanId']) != userId) continue;
+      final o = SaleOrder.fromMap(m);
+      mine.add(o.id);
+      final amt = o.net - o.paidNow;
+      if (amt <= 0.5) continue;
+      rows.add(HistoryRow(o.invoicedAt ?? o.date, o.previous ? 'old' : 'bill', o.invoiceLabel, o.shopId, amt));
+    }
+    for (final r in recovery.recoveries) {
+      if (!mine.contains(r.orderId)) continue;
+      rows.add(HistoryRow(r.date, 'recovery', 'Recovery · ${r.label}', r.shopId, -r.amount));
+    }
+    for (final r in returns.returns) {
+      if (r.userId != userId || r.status == 'rejected') continue;
+      rows.add(HistoryRow(r.date, 'return', 'Return #${r.no} (khata)', r.shopId, 0, info: r.total));
+    }
+    rows.sort((a, b) => a.date.compareTo(b.date));
+    var bal = 0.0;
+    for (final r in rows) {
+      bal += r.amount;
+      r.balance = bal;
+    }
+    final f = from == null ? null : DateTime(from.year, from.month, from.day);
+    final t = to == null ? null : DateTime(to.year, to.month, to.day).add(const Duration(days: 1));
+    return rows.where((r) => (f == null || !r.date.isBefore(f)) && (t == null || r.date.isBefore(t))).toList();
   }
 
   bool _inMonth(DateTime d, DateTime month) => d.year == month.year && d.month == month.month;

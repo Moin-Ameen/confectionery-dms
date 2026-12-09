@@ -13,6 +13,7 @@ import '../../services/pdf_service.dart';
 import '../shell/shell_page.dart';
 import '../widgets/common.dart';
 import '../widgets/product_image.dart';
+import 'supplier_payable_view.dart';
 
 class PurchasesView extends StatelessWidget {
   const PurchasesView({super.key});
@@ -122,6 +123,24 @@ class PurchasesView extends StatelessWidget {
           KV('Payment', p.paymentLabel),
           if (p.paid > 0) KV(p.isReturn ? 'Cash received' : 'Paid', money(p.paid)),
           KV(p.isReturn ? 'Less from khata' : 'On khata (credit)', money(p.credit)),
+          if (!p.isReturn) ...[
+            const Gap(8),
+            Builder(builder: (context) {
+              final due = context.watch<AccountsController>().companyPayable(p.companyId);
+              final company = inv.companies.where((c) => c.id == p.companyId).firstOrNull;
+              return AppCard(
+                color: AppColors.red.withValues(alpha: 0.06),
+                child: Row(children: [
+                  Expanded(
+                    child: Text('${inv.companyName(p.companyId)} – total to pay ${money(due)}',
+                        style: const TextStyle(fontWeight: FontWeight.w600)),
+                  ),
+                  if (company != null && due > 0.5 && context.read<AuthController>().can(Scr.supplierPayable, PermAction.add))
+                    FilledButton(onPressed: () => showSupplierPaySheet(context, company), child: const Text('Pay')),
+                ]),
+              );
+            }),
+          ],
         ]),
       ),
     );

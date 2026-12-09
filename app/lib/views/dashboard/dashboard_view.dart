@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../config/app_config.dart';
 import '../../controllers/accounts_controller.dart';
 import '../../controllers/auth_controller.dart';
+import '../../controllers/inventory_controller.dart';
 import '../../controllers/permissions.dart';
 import '../../controllers/report_controller.dart';
 import '../../controllers/shop_controller.dart';
@@ -110,6 +111,14 @@ class DashboardView extends StatelessWidget {
                         icon: Icons.account_balance_wallet_rounded,
                         color: AppColors.amber,
                         onTap: auth.can(Scr.outstanding) ? () => openScreen(Scr.outstanding) : null),
+                    if (auth.can(Scr.supplierPayable))
+                      StatCard(
+                          title: 'Payable to companies',
+                          value: money(context.watch<InventoryController>().companies.fold(
+                              0.0, (s, c) => s + context.read<AccountsController>().companyPayable(c.id).clamp(0, double.infinity))),
+                          icon: Icons.request_quote_rounded,
+                          color: AppColors.red,
+                          onTap: () => openScreen(Scr.supplierPayable)),
                     if (seeMoney)
                       StatCard(
                           title: 'Today\'s profit',

@@ -13,6 +13,9 @@ import '../admin/invoice_designer_view.dart';
 import '../admin/settings_view.dart';
 import '../admin/users_view.dart';
 import '../admin/backup_view.dart';
+import '../inventory/supplier_payable_view.dart';
+import '../reports/booker_credit_view.dart';
+import '../reports/booker_report_view.dart';
 import '../admin/data_cleanup_view.dart';
 import '../booking/book_order_view.dart';
 import '../dispatch/counter_sale_view.dart';
@@ -90,6 +93,7 @@ final List<ScreenDef> screens = [
   ScreenDef(Scr.products, Icons.cookie_rounded, Groups.stock, () => const ProductsView()),
   ScreenDef(Scr.companies, Icons.factory_rounded, Groups.stock, () => const CompaniesView()),
   ScreenDef(Scr.purchases, Icons.inventory_rounded, Groups.stock, () => const PurchasesView()),
+  ScreenDef(Scr.supplierPayable, Icons.request_quote_rounded, Groups.stock, () => const SupplierPayableView()),
   ScreenDef(Scr.stock, Icons.warehouse_rounded, Groups.stock, () => const StockView()),
   ScreenDef(Scr.vanStock, Icons.airport_shuttle_rounded, Groups.stock, () => const VanStockView()),
   ScreenDef(Scr.adjust, Icons.tune_rounded, Groups.stock, () => const AdjustView()),
@@ -103,6 +107,8 @@ final List<ScreenDef> screens = [
   ScreenDef(Scr.chartAccounts, Icons.account_tree_rounded, Groups.accounts, () => const ChartView()),
   // Reports
   ScreenDef(Scr.salesmanReport, Icons.assignment_ind_rounded, Groups.reports, () => const SalesmanReportView()),
+  ScreenDef(Scr.bookerReport, Icons.event_note_rounded, Groups.reports, () => const BookerReportView()),
+  ScreenDef(Scr.bookerCredit, Icons.account_balance_wallet_rounded, Groups.reports, () => const BookerCreditView()),
   ScreenDef(Scr.performance, Icons.emoji_events_rounded, Groups.reports, () => const PerformanceView()),
   ScreenDef(Scr.commission, Icons.percent_rounded, Groups.reports, () => const CommissionView()),
   // GPS

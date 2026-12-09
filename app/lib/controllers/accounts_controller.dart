@@ -540,6 +540,26 @@ class AccountsController extends BaseController {
     ]);
   }
 
+  /// What we still owe a company (purchases − payments − returns).
+  double companyPayable(String companyId) =>
+      partyBalance(PartyType.company, companyId, accountId: sys(SysAcc.payable).id);
+
+  /// Payment to a company later (not at purchase time): payable down, cash / bank down.
+  Future<void> postSupplierPayment({
+    required String companyId,
+    required double amount,
+    required String accountId,
+    required DateTime date,
+    required String narration,
+  }) async {
+    if (amount <= 0) return;
+    final ref = newId();
+    await post(type: VoucherType.purchasePayment, refId: ref, narration: narration, date: date, auto: false, lines: [
+      VoucherLine(accountId: _id(SysAcc.payable), debit: amount, partyType: PartyType.company, partyId: companyId),
+      VoucherLine(accountId: accountId.isEmpty ? _id(SysAcc.cash) : accountId, credit: amount),
+    ]);
+  }
+
   /// Cash / bank paid to a company at purchase time (or refund received on a purchase return).
   Future<void> postPurchasePayment({
     required String refId,
