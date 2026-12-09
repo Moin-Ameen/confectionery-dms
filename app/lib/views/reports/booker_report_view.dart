@@ -5,6 +5,7 @@ import '../../config/app_config.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/report_controller.dart';
 import '../../controllers/user_controller.dart';
+import '../../models/user.dart';
 import '../../services/pdf_service.dart';
 import '../shell/shell_page.dart';
 import '../widgets/common.dart';

@@ -6,6 +6,7 @@ import '../../controllers/accounts_controller.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/inventory_controller.dart';
 import '../../controllers/permissions.dart';
+import '../../models/accounts.dart';
 import '../../models/product.dart';
 import '../../models/user.dart';
 import '../../services/pdf_service.dart';
