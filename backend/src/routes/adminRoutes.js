@@ -10,5 +10,6 @@ router.get('/stats', admin.stats);
 router.get('/backups', admin.listBackups);
 router.post('/backups', admin.runBackup);
 router.get('/backups/:id', admin.downloadBackup);
+router.post('/backups/:id/restore', admin.restoreBackup);
 
 module.exports = router;

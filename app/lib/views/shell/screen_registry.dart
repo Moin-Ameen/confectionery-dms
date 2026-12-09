@@ -13,6 +13,7 @@ import '../admin/invoice_designer_view.dart';
 import '../admin/settings_view.dart';
 import '../admin/users_view.dart';
 import '../admin/backup_view.dart';
+import '../admin/data_cleanup_view.dart';
 import '../booking/book_order_view.dart';
 import '../dispatch/counter_sale_view.dart';
 import '../booking/credit_limits_view.dart';
@@ -113,6 +114,7 @@ final List<ScreenDef> screens = [
   ScreenDef(Scr.activityLog, Icons.history_rounded, Groups.admin, () => const ActivityLogView()),
   ScreenDef(Scr.invoiceDesign, Icons.design_services_rounded, Groups.admin, () => const InvoiceDesignerView()),
   ScreenDef(Scr.backup, Icons.backup_rounded, Groups.admin, () => const BackupView()),
+  ScreenDef(Scr.dataCleanup, Icons.delete_sweep_rounded, Groups.admin, () => const DataCleanupView()),
   ScreenDef(Scr.settings, Icons.settings_rounded, Groups.admin, () => const SettingsView()),
 ];
 

@@ -37,6 +37,53 @@ async function touchDevice(deviceId, field) {
 }
 
 /**
+ * Store changes with fresh global seqs (so every phone pulls them). Used by push and by backup restore.
+ * changes: [{ col, id, data, deleted, updatedAt }]
+ */
+async function applyChanges(deviceId, valid) {
+  if (!valid.length) return 0;
+  const flight = ++flightId;
+  inFlight.set(flight, Number.MAX_SAFE_INTEGER); // block pulls while the range is being reserved
+  let seq;
+  try {
+    seq = await reserveSeq(valid.length);
+  } catch (e) {
+    inFlight.delete(flight);
+    throw e;
+  }
+  inFlight.set(flight, seq);
+  const byCol = {};
+  const now = new Date();
+  for (const c of valid) {
+    (byCol[c.col] = byCol[c.col] || []).push({
+      updateOne: {
+        filter: { _id: c.id },
+        update: {
+          $set: {
+            data: c.data && typeof c.data === 'object' ? c.data : { id: c.id },
+            deleted: c.deleted === true,
+            seq: seq++,
+            deviceId,
+            clientUpdatedAt: Number(c.updatedAt) || 0,
+            updatedAt: now,
+          },
+        },
+        upsert: true,
+      },
+    });
+  }
+  const db = getDb();
+  try {
+    await Promise.all(
+      Object.entries(byCol).map(([col, ops]) => db.collection(col).bulkWrite(ops, { ordered: false })),
+    );
+  } finally {
+    inFlight.delete(flight);
+  }
+  return valid.length;
+}
+
+/**
  * POST /api/sync/push
  * body: { deviceId, changes: [{ col, id, data, deleted, updatedAt }] }
  * Last write (by arrival) wins. Every stored change gets a global `seq` used by pull.
@@ -53,44 +100,7 @@ async function push(req, res, next) {
       return res.json({ ok: true, saved: 0 });
     }
 
-    const flight = ++flightId;
-    inFlight.set(flight, Number.MAX_SAFE_INTEGER); // block pulls while the range is being reserved
-    let seq;
-    try {
-      seq = await reserveSeq(valid.length);
-    } catch (e) {
-      inFlight.delete(flight);
-      throw e;
-    }
-    inFlight.set(flight, seq);
-    const byCol = {};
-    const now = new Date();
-    for (const c of valid) {
-      (byCol[c.col] = byCol[c.col] || []).push({
-        updateOne: {
-          filter: { _id: c.id },
-          update: {
-            $set: {
-              data: c.data && typeof c.data === 'object' ? c.data : { id: c.id },
-              deleted: c.deleted === true,
-              seq: seq++,
-              deviceId,
-              clientUpdatedAt: Number(c.updatedAt) || 0,
-              updatedAt: now,
-            },
-          },
-          upsert: true,
-        },
-      });
-    }
-    const db = getDb();
-    try {
-      await Promise.all(
-        Object.entries(byCol).map(([col, ops]) => db.collection(col).bulkWrite(ops, { ordered: false })),
-      );
-    } finally {
-      inFlight.delete(flight);
-    }
+    await applyChanges(deviceId, valid);
     await touchDevice(deviceId, 'lastPushAt');
     maybeRunDailyBackup(); // fallback when the cron missed (e.g. server was asleep)
     return res.json({ ok: true, saved: valid.length });
@@ -199,4 +209,5 @@ async function reserve(req, res, next) {
   }
 }
 
-module.exports = { push, pull, reserve };
+module.exports = {
+  applyChanges, push, pull, reserve };

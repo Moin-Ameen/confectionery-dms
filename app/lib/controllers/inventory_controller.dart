@@ -109,6 +109,9 @@ class InventoryController extends BaseController {
     return _stock = s;
   }
 
+  /// Every stock location that has entries (warehouse, damaged, van:<id> …).
+  Iterable<String> get locations => _s.keys.toList();
+
   int qty(String productId, String location) => _s[location]?[productId] ?? 0;
   int warehouseQty(String productId) => qty(productId, StockLoc.warehouse);
   Map<String, int> locationStock(String location) => Map.of(_s[location] ?? {});

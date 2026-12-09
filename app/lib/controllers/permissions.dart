@@ -51,12 +51,13 @@ class Scr {
   static const invoiceDesign = 'invoiceDesign';
   static const settings = 'settings';
   static const backup = 'backup';
+  static const dataCleanup = 'dataCleanup';
 
   static const all = [
     dashboard, products, companies, purchases, stock, vanStock, adjust, alerts,
     routes, shops, creditLimits, previousBills, booking, schemes, counterSale, orders, invoices, loadSheets, delivery, returns,
     recovery, slips, outstanding, chartAccounts, vouchers, ledgers, cashbook, expenses, finReports,
-    salesmanReport, performance, commission, liveMap, routeHistory, gpsAlerts, users, activityLog, invoiceDesign, backup, settings,
+    salesmanReport, performance, commission, liveMap, routeHistory, gpsAlerts, users, activityLog, invoiceDesign, backup, dataCleanup, settings,
   ];
 
   static const titles = {
@@ -99,6 +100,7 @@ class Scr {
     activityLog: 'Activity Log',
     invoiceDesign: 'Invoice Designer',
     backup: 'Data Backup',
+    dataCleanup: 'Data Cleanup',
     settings: 'Settings & Sync',
   };
 }
@@ -128,6 +130,7 @@ Set<String> defaultPermissions(UserRole role) {
       m[Scr.users] = _v;
       m[Scr.settings] = _v;
       m[Scr.backup] = _v;
+      m.remove(Scr.dataCleanup); // owner only
       return _grant(m);
     case UserRole.accountant:
       return _grant({
@@ -214,7 +217,7 @@ const fieldBlockedScreens = {
   Scr.creditLimits, Scr.previousBills, Scr.counterSale, Scr.loadSheets, Scr.slips,
   Scr.chartAccounts, Scr.vouchers, Scr.ledgers, Scr.cashbook, Scr.expenses, Scr.finReports,
   Scr.performance, Scr.commission, Scr.liveMap, Scr.routeHistory, Scr.gpsAlerts,
-  Scr.users, Scr.activityLog, Scr.invoiceDesign, Scr.backup,
+  Scr.users, Scr.activityLog, Scr.invoiceDesign, Scr.backup, Scr.dataCleanup,
 };
 
 /// Field users: drop blocked screens and every approve right; products / settings stay view-only.

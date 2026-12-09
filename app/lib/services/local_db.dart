@@ -26,10 +26,11 @@ class Col {
   static const logs = 'activity_logs';
   static const alerts = 'alerts';
   static const appSettings = 'app_settings';
+  static const deletedLog = 'deleted_log'; // record of everything deleted (never removed)
 
   static const all = [
     users, companies, products, stockMoves, purchases, routes, shops, schemes, orders,
-    loadSheets, returns, recoveries, slips, accounts, vouchers, pings, logs, alerts, appSettings,
+    loadSheets, returns, recoveries, slips, accounts, vouchers, pings, logs, alerts, appSettings, deletedLog,
   ];
 }
 

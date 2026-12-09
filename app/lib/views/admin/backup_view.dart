@@ -1,9 +1,13 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../config/app_config.dart';
+import '../../controllers/auth_controller.dart';
+import '../../controllers/cleanup_controller.dart';
+import '../../models/user.dart';
 import '../../services/backup_service.dart';
 import '../shell/shell_page.dart';
 import '../widgets/common.dart';
@@ -81,6 +85,54 @@ class _BackupViewState extends State<BackupView> {
     }
   }
 
+  Future<void> _restore(BackupFile f) async {
+    final pass = TextEditingController();
+    final word = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => AlertDialog(
+          title: const Text('Restore backup'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(
+              'All data will go back to ${f.at == null ? f.name : dateTimeFmt(f.at!)}. '
+              'Everything entered after that will be removed (a backup of today\'s data is taken first). '
+              'Activity log and deleted-records list are kept.',
+              style: const TextStyle(fontSize: 13),
+            ),
+            const Gap(12),
+            TextField(
+              controller: pass,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Owner password', prefixIcon: Icon(Icons.lock_rounded)),
+            ),
+            const Gap(8),
+            TextField(
+              controller: word,
+              onChanged: (_) => set(() {}),
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(labelText: 'Type RESTORE'),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.red),
+              onPressed: word.text.trim().toUpperCase() == 'RESTORE' ? () => Navigator.pop(c, true) : null,
+              child: const Text('Restore'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _busy = true);
+    final err = await context.read<CleanupController>().restore(f, password: pass.text);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (handleResult(context, err, success: 'Backup restored. Other phones update on their next sync.')) await _load();
+  }
+
   String _size(int b) => b > 1024 * 1024 ? '${(b / 1024 / 1024).toStringAsFixed(1)} MB' : '${(b / 1024).toStringAsFixed(0)} KB';
 
   @override
@@ -148,6 +200,12 @@ class _BackupViewState extends State<BackupView> {
                               style: const TextStyle(fontSize: 12, color: AppColors.muted)),
                         ]),
                       ),
+                      if (context.watch<AuthController>().user?.role == UserRole.owner)
+                        IconButton(
+                          tooltip: 'Restore this backup',
+                          icon: const Icon(Icons.settings_backup_restore_rounded, color: AppColors.red),
+                          onPressed: _busy ? null : () => _restore(f),
+                        ),
                       IconButton(
                         tooltip: 'Download / share',
                         icon: const Icon(Icons.download_rounded),

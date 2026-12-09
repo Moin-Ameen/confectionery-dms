@@ -3,10 +3,12 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 
 import '../../config/app_config.dart';
+import '../../controllers/cleanup_controller.dart';
 import '../../controllers/order_controller.dart';
 import '../../controllers/recovery_controller.dart';
 import '../../controllers/shop_controller.dart';
 import '../../models/order.dart';
+import '../admin/data_cleanup_view.dart';
 import '../shell/shell_page.dart';
 import '../widgets/common.dart';
 import 'orders_view.dart';
@@ -113,7 +115,16 @@ class _InvoicesViewState extends State<InvoicesView> {
         ),
         Expanded(
           child: list.isEmpty
-              ? const EmptyState(icon: Icons.receipt_long_outlined, text: 'No invoices')
+              ? Builder(builder: (context) {
+                  // searched number was deleted? say so instead of "No invoices"
+                  final del = _q.trim().isEmpty ? const <DeletedRecord>[] : context.read<CleanupController>().deletedRecords(q: _q);
+                  if (del.isEmpty) return const EmptyState(icon: Icons.receipt_long_outlined, text: 'No invoices');
+                  return ListView(padding: const EdgeInsets.all(16), children: [
+                    const Text('This record was deleted:', style: TextStyle(fontWeight: FontWeight.w600)),
+                    const Gap(8),
+                    for (final r in del.take(20)) Padding(padding: const EdgeInsets.only(bottom: 8), child: DeletedRecordCard(r)),
+                  ]);
+                })
               : ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                   itemCount: list.length,
