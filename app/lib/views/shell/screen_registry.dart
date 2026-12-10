@@ -16,6 +16,7 @@ import '../admin/backup_view.dart';
 import '../inventory/supplier_payable_view.dart';
 import '../reports/booker_credit_view.dart';
 import '../reports/booker_report_view.dart';
+import '../reports/intelligence_view.dart';
 import '../admin/data_cleanup_view.dart';
 import '../booking/book_order_view.dart';
 import '../dispatch/counter_sale_view.dart';
@@ -107,6 +108,7 @@ final List<ScreenDef> screens = [
   ScreenDef(Scr.chartAccounts, Icons.account_tree_rounded, Groups.accounts, () => const ChartView()),
   // Reports
   ScreenDef(Scr.salesmanReport, Icons.assignment_ind_rounded, Groups.reports, () => const SalesmanReportView()),
+  ScreenDef(Scr.intelligence, Icons.insights_rounded, Groups.overview, () => const IntelligenceView()),
   ScreenDef(Scr.bookerReport, Icons.event_note_rounded, Groups.reports, () => const BookerReportView()),
   ScreenDef(Scr.bookerCredit, Icons.account_balance_wallet_rounded, Groups.reports, () => const BookerCreditView()),
   ScreenDef(Scr.performance, Icons.emoji_events_rounded, Groups.reports, () => const PerformanceView()),

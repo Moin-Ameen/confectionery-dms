@@ -15,6 +15,7 @@ import '../../controllers/tracking_controller.dart';
 import '../../models/user.dart';
 import '../../services/settings_service.dart';
 import '../shell/home_shell.dart';
+import '../reports/intelligence_view.dart';
 import '../shell/shell_page.dart';
 import '../widgets/common.dart';
 
@@ -134,6 +135,10 @@ class DashboardView extends StatelessWidget {
                           onTap: auth.can(Scr.finReports) ? () => openScreen(Scr.finReports) : null),
                   ].asMap().entries.map((e) => e.value.entrance(e.key)).toList(),
                 ),
+                if (auth.can(Scr.intelligence)) ...[
+                  const Gap(),
+                  IntelligenceCard(onOpen: () => openScreen(Scr.intelligence)),
+                ],
               ],
               if (isField) ...[
                 const SectionTitle('My day'),

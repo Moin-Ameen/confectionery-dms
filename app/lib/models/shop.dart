@@ -40,6 +40,8 @@ class Shop implements BaseModel {
   double? lat;
   double? lng;
   bool active;
+  String priceType; // 'wholesale' (TP) or 'retail' (RP)
+  bool get isRetail => priceType == 'retail';
   DateTime createdAt;
 
   Shop({
@@ -54,6 +56,7 @@ class Shop implements BaseModel {
     this.lat,
     this.lng,
     this.active = true,
+    this.priceType = 'wholesale',
     DateTime? createdAt,
   }) : createdAt = createdAt ?? DateTime.now();
 
@@ -70,6 +73,7 @@ class Shop implements BaseModel {
         'lat': lat,
         'lng': lng,
         'active': active,
+        'priceType': priceType,
         'createdAt': createdAt.toIso8601String(),
       };
 
@@ -85,6 +89,7 @@ class Shop implements BaseModel {
         lat: m['lat'] == null ? null : toD(m['lat']),
         lng: m['lng'] == null ? null : toD(m['lng']),
         active: m['active'] != false,
+        priceType: m['priceType'] == 'retail' ? 'retail' : 'wholesale',
         createdAt: toDt(m['createdAt']),
       );
 }

@@ -56,7 +56,7 @@ class _BookOrderViewState extends State<BookOrderView> {
     final out = <OrderItem>[];
     _cart.forEach((pid, q) {
       final p = inv.product(pid);
-      if (p != null && q > 0) out.add(oc.buildItem(p, q, rate: _rates[pid]));
+      if (p != null && q > 0) out.add(oc.buildItem(p, q, rate: _rates[pid], base: oc.basePrice(p, shopId: _shopId)));
     });
     return out;
   }
@@ -173,7 +173,7 @@ class _BookOrderViewState extends State<BookOrderView> {
     if (v <= 0 || !oc.stockRuleOn) return v;
     final avail = oc.bookableStock(exceptOrderId: widget.editOrder?.id)[p.id] ?? 0;
     int pieces(int q) {
-      final i = oc.buildItem(p, q);
+      final i = oc.buildItem(p, q, base: oc.basePrice(p, shopId: _shopId));
       return i.qty + i.freeQty;
     }
 
@@ -462,9 +462,10 @@ class _BookOrderViewState extends State<BookOrderView> {
                       stockLabel: oc.stockRuleOn ? 'Avail' : 'Stock',
                       qty: q,
                       step: _step(p),
-                      rate: _rates[p.id] ?? p.tp,
+                      rate: _rates[p.id] ?? oc.basePrice(p, shopId: _shopId),
+                      priceLabel: oc.isRetailShop(_shopId) && p.rp > 0 ? 'Retail' : 'WS',
                       rateChanged: _rates.containsKey(p.id),
-                      amount: q > 0 ? oc.buildItem(p, q, rate: _rates[p.id]).amount : 0,
+                      amount: q > 0 ? oc.buildItem(p, q, rate: _rates[p.id], base: oc.basePrice(p, shopId: _shopId)).amount : 0,
                       schemeText: _schemeText(p, shops),
                       onQty: (v) => _setQty(p, v),
                       onRate: () => _editRate(p, oc),
@@ -537,13 +538,14 @@ class _BookOrderViewState extends State<BookOrderView> {
 
 
   Future<void> _editRate(Product p, OrderController oc) async {
-    final min = oc.minRate(p);
-    final max = oc.maxRate(p);
-    final current = _rates[p.id] ?? p.tp;
+    final base = oc.basePrice(p, shopId: _shopId);
+    final min = oc.minRate(p, base: base);
+    final max = oc.maxRate(p, base: base);
+    final current = _rates[p.id] ?? base;
     final v = await promptText(
       context,
       'Rate for ${p.name}',
-      hint: 'TP ${num2(p.tp)} · allowed ${num2(min)} – ${max.isInfinite ? 'any' : num2(max)}',
+      hint: '${oc.isRetailShop(_shopId) && p.rp > 0 ? 'Retail' : 'Wholesale'} ${num2(base)} · allowed ${num2(min)} – ${max.isInfinite ? 'any' : num2(max)}',
       initial: current.toStringAsFixed(2),
       number: true,
     );
@@ -554,15 +556,15 @@ class _BookOrderViewState extends State<BookOrderView> {
       return;
     }
     if (r + 0.0001 < min) {
-      showSnack(context, 'Lowest rate you can give is ${num2(min)} (TP ${num2(p.tp)})', error: true);
+      showSnack(context, 'Lowest rate you can give is ${num2(min)} (price ${num2(base)})', error: true);
       return;
     }
     if (r - 0.0001 > max) {
-      showSnack(context, 'Highest rate you can give is ${num2(max)} (TP ${num2(p.tp)})', error: true);
+      showSnack(context, 'Highest rate you can give is ${num2(max)} (price ${num2(base)})', error: true);
       return;
     }
     setState(() {
-      if ((r - p.tp).abs() < 0.0001) {
+      if ((r - base).abs() < 0.0001) {
         _rates.remove(p.id);
       } else {
         _rates[p.id] = r;
@@ -580,6 +582,7 @@ class _BookCard extends StatelessWidget {
   final int step;
   final double rate;
   final bool rateChanged;
+  final String priceLabel;
   final double amount;
   final String schemeText; // '' = no scheme
   final ValueChanged<int> onQty;
@@ -592,6 +595,7 @@ class _BookCard extends StatelessWidget {
     required this.step,
     required this.rate,
     required this.rateChanged,
+    this.priceLabel = 'WS',
     required this.amount,
     required this.schemeText,
     required this.onQty,
@@ -652,7 +656,7 @@ class _BookCard extends StatelessWidget {
                   ),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Flexible(
-                      child: Text(rateChanged ? 'Rate ${num2(rate)}' : 'TP ${num2(rate)}',
+                      child: Text(rateChanged ? 'Rate ${num2(rate)}' : '$priceLabel ${num2(rate)}',
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                               fontSize: 12, fontWeight: FontWeight.w700, color: rateChanged ? AppColors.purple : AppColors.navy)),

@@ -40,7 +40,7 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
     'Item',
     'Qty',
     if (s.showFreeCol) 'Free',
-    if (detail) ...['Rate (TP)', 'Discount', 'Final rate'] else ...[
+    if (detail) ...['Price', 'Discount', 'Final rate'] else ...[
       if (s.showRateCol) 'Rate',
       if (s.showDiscCol) 'Disc%',
     ],
@@ -62,7 +62,7 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
   final rowNotes = [
     for (final i in o.items)
       detail && (i.rateChanged || i.discountPct > 0)
-          ? '${inv.product(i.productId)?.packLabel(i.qty) ?? i.qty} x ${num2(finalRate(i))} (TP ${num2(i.listRate)} ${discCell(i)})'
+          ? '${inv.product(i.productId)?.packLabel(i.qty) ?? i.qty} x ${num2(finalRate(i))} (price ${num2(i.listRate)} ${discCell(i)})'
           : ''
   ];
   final atTp = o.items.fold(0.0, (t, i) => t + i.qty * i.listRate);
@@ -96,9 +96,9 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
     rows: rows,
     totals: [
       if (detail) ...[
-        MapEntry('Total at TP', money(atTp)),
+        MapEntry('Total at list price', money(atTp)),
         if (rateDisc > 0.5) MapEntry('Rate discount', '- ${money(rateDisc)}'),
-        if (rateUp > 0.5) MapEntry('Rate above TP', '+ ${money(rateUp)}'),
+        if (rateUp > 0.5) MapEntry('Rate above price', '+ ${money(rateUp)}'),
       ] else
         MapEntry('Gross', money(o.gross)),
       if (o.itemDiscount > 0) MapEntry('Scheme discount', detail ? '- ${money(o.itemDiscount)}' : money(o.itemDiscount)),

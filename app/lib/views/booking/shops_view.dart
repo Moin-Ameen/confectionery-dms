@@ -51,6 +51,14 @@ class _ShopsViewState extends State<ShopsView> {
 
     return ShellPage(
       title: 'Shops & Credit Limits',
+      actions: [
+        if (me.role.isAdminLevel)
+          IconButton(
+            tooltip: 'Price type for many shops',
+            icon: const Icon(Icons.price_change_rounded),
+            onPressed: () => _bulkPriceType(context, shops),
+          ),
+      ],
       fab: auth.can(Scr.shops, PermAction.add)
           ? FloatingActionButton.extended(
               onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ShopForm())),
@@ -193,6 +201,7 @@ class ShopDetailView extends StatelessWidget {
             KV('Area', s.area.isEmpty ? '-' : s.area),
             KV('Khata no.', s.khataNo.isEmpty ? '-' : s.khataNo),
             KV('Credit limit', s.creditLimit > 0 ? money(s.creditLimit) : 'No limit'),
+            KV('Price type', s.isRetail ? 'Retail price' : 'Wholesale price'),
             if (cc.showAvailable) KV('Available credit', cc.hasLimit ? money(cc.available) : 'Unlimited', bold: true),
             KV('GPS location', s.lat == null ? 'Not saved' : '${s.lat!.toStringAsFixed(5)}, ${s.lng!.toStringAsFixed(5)}'),
           ]),
@@ -325,6 +334,19 @@ class _ShopFormState extends State<ShopForm> {
           onChanged: (v) => setState(() => s.routeId = v ?? ''),
         ),
         const Gap(),
+        if (canLimit) ...[
+          const Text('Price type', style: TextStyle(fontSize: 12, color: AppColors.muted)),
+          const SizedBox(height: 6),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'wholesale', icon: Icon(Icons.warehouse_rounded), label: Text('Wholesale')),
+              ButtonSegment(value: 'retail', icon: Icon(Icons.storefront_rounded), label: Text('Retail')),
+            ],
+            selected: {s.priceType},
+            onSelectionChanged: (v) => setState(() => s.priceType = v.first),
+          ),
+          const Gap(),
+        ],
         if (canLimit)
           TextField(
             controller: _limit,
@@ -368,4 +390,45 @@ class _ShopFormState extends State<ShopForm> {
       ]),
     );
   }
+}
+
+Future<void> _bulkPriceType(BuildContext context, ShopController shops) async {
+  String? route;
+  var type = 'retail';
+  final ok = await showModalBottomSheet<bool>(
+    context: context,
+    showDragHandle: true,
+    builder: (c) => StatefulBuilder(
+      builder: (c, set) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('Price type for many shops', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          const Gap(12),
+          DropdownButtonFormField<String?>(
+            initialValue: route,
+            decoration: const InputDecoration(labelText: 'Shops of'),
+            items: [
+              const DropdownMenuItem(value: null, child: Text('All routes')),
+              for (final r in shops.routes) DropdownMenuItem(value: r.id, child: Text(r.name)),
+            ],
+            onChanged: (v) => set(() => route = v),
+          ),
+          const Gap(12),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'wholesale', label: Text('Wholesale')),
+              ButtonSegment(value: 'retail', label: Text('Retail')),
+            ],
+            selected: {type},
+            onSelectionChanged: (v) => set(() => type = v.first),
+          ),
+          const Gap(16),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Apply')),
+        ]),
+      ),
+    ),
+  );
+  if (ok != true) return;
+  final n = await shops.setPriceTypes(type, routeId: route);
+  if (context.mounted) showSnack(context, '$n shops set to ${type == 'retail' ? 'Retail' : 'Wholesale'} price');
 }

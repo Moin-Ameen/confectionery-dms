@@ -90,7 +90,7 @@ class _ProductsViewState extends State<ProductsView> {
                             Text('${inv.companyName(p.companyId)} · ${p.category} · ${p.piecesPerBox}×${p.boxesPerCarton}',
                                 style: const TextStyle(fontSize: 12, color: AppColors.muted)),
                             const SizedBox(height: 4),
-                            Text('TP ${num2(p.tp)} · RP ${num2(p.rp)}', style: const TextStyle(fontSize: 12)),
+                            Text('Wholesale ${num2(p.tp)} · Retail ${num2(p.rp)}', style: const TextStyle(fontSize: 12)),
                           ]),
                         ),
                         Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -237,9 +237,9 @@ class _ProductFormState extends State<ProductForm> {
         Row(children: [
           Expanded(child: NumField(_cost, 'Cost price')),
           const Gap(),
-          Expanded(child: NumField(_tp, 'TP (trade)')),
+          Expanded(child: NumField(_tp, 'Wholesale price (TP)')),
           const Gap(),
-          Expanded(child: NumField(_rp, 'RP (retail)')),
+          Expanded(child: NumField(_rp, 'Retail price (RP)')),
         ]),
         const Gap(),
         NumField(_low, 'Low stock alert at (pieces)', decimal: false),

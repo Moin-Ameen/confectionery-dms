@@ -84,6 +84,26 @@ class HistoryRow {
   HistoryRow(this.date, this.kind, this.label, this.shopId, this.amount, {this.info = 0});
 }
 
+/// One sold line (for sales intelligence).
+class SaleFact {
+  final String productId, shopId, bookerId, salesmanId;
+  final int pieces; // qty + free
+  final double amount;
+  final DateTime date;
+  SaleFact(this.productId, this.shopId, this.bookerId, this.salesmanId, this.pieces, this.amount, this.date);
+}
+
+/// Stock health of one product.
+class StockHealth {
+  final String productId;
+  final int stock; // warehouse + vans
+  final int sold30; // pieces sold in the last 30 days
+  final DateTime? lastSale;
+  final String status; // out / low / dead / slow / healthy
+  final double? daysLeft; // stock ÷ average daily sale
+  StockHealth(this.productId, this.stock, this.sold30, this.lastSale, this.status, this.daysLeft);
+}
+
 class PerfRow {
   final AppUser user;
   final double target;
@@ -243,6 +263,57 @@ class ReportController extends BaseController {
     final f = from == null ? null : DateTime(from.year, from.month, from.day);
     final t = to == null ? null : DateTime(to.year, to.month, to.day).add(const Duration(days: 1));
     return rows.where((r) => (f == null || !r.date.isBefore(f)) && (t == null || r.date.isBefore(t))).toList();
+  }
+
+  /// Every invoiced line (invoiced / on van / delivered; old bills excluded) between [from] and [to].
+  List<SaleFact> saleFacts({DateTime? from, DateTime? to}) {
+    final f = from == null ? null : DateTime(from.year, from.month, from.day);
+    final t = to == null ? null : DateTime(to.year, to.month, to.day).add(const Duration(days: 1));
+    final out = <SaleFact>[];
+    for (final o in orders.orders) {
+      if (!o.isInvoiced || o.status == OrderStatus.rejected || o.status == OrderStatus.cancelled) continue;
+      final d = o.invoicedAt ?? o.date;
+      if ((f != null && d.isBefore(f)) || (t != null && !d.isBefore(t))) continue;
+      for (final i in o.items) {
+        out.add(SaleFact(i.productId, o.shopId, o.bookerId, o.salesmanId, i.qty + i.freeQty, i.amount, d));
+      }
+    }
+    return out;
+  }
+
+  /// Healthy / slow (no sale in 30 days) / dead (no sale in 60 days) / low / out – with days of stock left.
+  List<StockHealth> stockHealth() {
+    final now = DateTime.now();
+    final facts = saleFacts(from: now.subtract(const Duration(days: 365)));
+    final last = <String, DateTime>{};
+    final sold30 = <String, int>{};
+    final since30 = now.subtract(const Duration(days: 30));
+    for (final f in facts) {
+      final l = last[f.productId];
+      if (l == null || f.date.isAfter(l)) last[f.productId] = f.date;
+      if (f.date.isAfter(since30)) sold30[f.productId] = (sold30[f.productId] ?? 0) + f.pieces;
+    }
+    final out = <StockHealth>[];
+    for (final p in inv.activeProducts) {
+      final stock = inv.totalQty(p.id);
+      final s30 = sold30[p.id] ?? 0;
+      final ls = last[p.id];
+      final idle = ls == null ? 9999 : now.difference(ls).inDays;
+      final String st;
+      if (stock <= 0) {
+        st = 'out';
+      } else if (p.lowStockPieces > 0 && stock <= p.lowStockPieces) {
+        st = 'low';
+      } else if (idle > 60) {
+        st = 'dead';
+      } else if (idle > 30) {
+        st = 'slow';
+      } else {
+        st = 'healthy';
+      }
+      out.add(StockHealth(p.id, stock, s30, ls, st, s30 > 0 ? stock / (s30 / 30) : null));
+    }
+    return out;
   }
 
   bool _inMonth(DateTime d, DateTime month) => d.year == month.year && d.month == month.month;

@@ -86,7 +86,7 @@ class InventoryController extends BaseController {
   Future<String?> saveProduct(Product p, {bool isNew = false}) async {
     if (p.name.trim().isEmpty) return 'Product name is required';
     if (p.companyId.isEmpty) return 'Select a company';
-    if (p.tp <= 0) return 'Trade price (TP) is required';
+    if (p.tp <= 0) return 'Wholesale price (TP) is required';
     await db.put(Col.products, p.toMap());
     await log(isNew ? 'created' : 'edited', 'Product', refId: p.id, details: p.name);
     changed();

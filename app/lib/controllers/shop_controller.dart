@@ -80,6 +80,21 @@ class ShopController extends BaseController {
 
   String shopName(String id) => shop(id)?.name ?? '-';
 
+  /// Admin: set wholesale / retail for every shop (of one route, or all).
+  Future<int> setPriceTypes(String type, {String? routeId}) async {
+    var n = 0;
+    for (final s in shops) {
+      if (routeId != null && s.routeId != routeId) continue;
+      if (s.priceType == type) continue;
+      s.priceType = type;
+      await db.put(Col.shops, s.toMap());
+      n++;
+    }
+    await log('edited', 'Shop price type', details: '$n shops → $type${routeId == null ? '' : ' (route ${routeName(routeId)})'}');
+    changed();
+    return n;
+  }
+
   Future<String?> saveShop(Shop s, {bool isNew = false}) async {
     if (s.name.trim().isEmpty) return 'Shop name is required';
     if (s.khataNo.trim().isNotEmpty &&
@@ -89,8 +104,9 @@ class ShopController extends BaseController {
     final old = isNew ? null : shop(s.id);
     final admin = Session.user?.role.isAdminLevel ?? false;
     if (!admin) {
-      // only admin decides credit limits
+      // only admin decides credit limits and the price type (wholesale / retail)
       s.creditLimit = isNew ? defaultCreditLimit : (old?.creditLimit ?? 0);
+      s.priceType = old?.priceType ?? 'wholesale';
     } else if (isNew && s.creditLimit == 0) {
       s.creditLimit = defaultCreditLimit;
     }

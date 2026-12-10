@@ -71,21 +71,31 @@ class OrderController extends BaseController {
 
   // ---------------- Rates ----------------
   /// Lowest rate the current user may give for a product.
-  double minRate(Product p) {
+  /// List price of a product for a shop: retail shops (and walk-in) get the retail price, others wholesale (TP).
+  double basePrice(Product p, {String? shopId, bool walkIn = false}) {
+    final retail = walkIn || (shopId != null && shopId.isNotEmpty && (shops.shop(shopId)?.isRetail ?? false));
+    return retail && p.rp > 0 ? p.rp : p.tp;
+  }
+
+  bool isRetailShop(String shopId) => shops.shop(shopId)?.isRetail ?? false;
+
+  double minRate(Product p, {double? base}) {
+    final b = base ?? p.tp;
     final u = Session.user;
-    if (u == null) return p.tp;
+    if (u == null) return b;
     if (u.role.isAdminLevel) return 0.01;
     final pct = u.maxRateDiscountPct.clamp(0, 100);
-    return p.tp * (1 - pct / 100);
+    return b * (1 - pct / 100);
   }
 
   /// Highest rate the current user may give for a product.
-  double maxRate(Product p) {
+  double maxRate(Product p, {double? base}) {
+    final b = base ?? p.tp;
     final u = Session.user;
-    if (u == null) return p.tp;
+    if (u == null) return b;
     if (u.role.isAdminLevel) return double.infinity;
     final pct = u.maxRateIncreasePct.clamp(0, 1000);
-    return p.tp * (1 + pct / 100);
+    return b * (1 + pct / 100);
   }
 
   /// Error message if any line is outside the allowed rate range.
@@ -94,11 +104,12 @@ class OrderController extends BaseController {
       final p = inv.product(i.productId);
       if (p == null) continue;
       if (i.rate <= 0) return '${p.name}: rate must be more than zero';
-      final min = minRate(p);
+      final base = i.listRate > 0 ? i.listRate : p.tp;
+      final min = minRate(p, base: base);
       if (i.rate + 0.0001 < min) {
-        return '${p.name}: lowest allowed rate is ${min.toStringAsFixed(2)} (TP ${p.tp.toStringAsFixed(2)})';
+        return '${p.name}: lowest allowed rate is ${min.toStringAsFixed(2)} (price ${base.toStringAsFixed(2)})';
       }
-      final max = maxRate(p);
+      final max = maxRate(p, base: base);
       if (i.rate - 0.0001 > max) {
         return '${p.name}: highest allowed rate is ${max.toStringAsFixed(2)} (TP ${p.tp.toStringAsFixed(2)})';
       }
@@ -112,8 +123,9 @@ class OrderController extends BaseController {
     for (final i in items) {
       final p = inv.product(i.productId);
       if (p == null) continue;
-      final min = p.tp * (1 - u.maxRateDiscountPct.clamp(0, 100) / 100);
-      final max = p.tp * (1 + u.maxRateIncreasePct.clamp(0, 1000) / 100);
+      final base = i.listRate > 0 ? i.listRate : p.tp;
+      final min = base * (1 - u.maxRateDiscountPct.clamp(0, 100) / 100);
+      final max = base * (1 + u.maxRateIncreasePct.clamp(0, 1000) / 100);
       if (i.rate + 0.0001 < min) {
         return '${p.name}: rate ${i.rate.toStringAsFixed(2)} is below ${u.name}\'s limit ${min.toStringAsFixed(2)} – use "Edit rates" first';
       }
@@ -201,9 +213,11 @@ class OrderController extends BaseController {
 
   // ---------------- Booking ----------------
   /// Builds an order line using TP (or an adjusted rate) and active schemes.
-  OrderItem buildItem(Product p, int qty, {double? rate}) {
+  /// [base] = list price for this shop (wholesale / retail); defaults to wholesale (TP).
+  OrderItem buildItem(Product p, int qty, {double? rate, double? base}) {
     final (free, pct) = shops.applySchemes(p.id, qty);
-    return OrderItem(productId: p.id, qty: qty, freeQty: free, rate: rate ?? p.tp, discountPct: pct, listRate: p.tp);
+    final b = base ?? p.tp;
+    return OrderItem(productId: p.id, qty: qty, freeQty: free, rate: rate ?? b, discountPct: pct, listRate: b);
   }
 
   Future<String?> book({
@@ -357,9 +371,10 @@ class OrderController extends BaseController {
       final p = inv.product(i.productId);
       if (p == null) continue;
       if (i.rate <= 0) return '${p.name}: rate must be more than zero';
-      final min = minRate(p);
+      final base = i.listRate > 0 ? i.listRate : p.tp;
+      final min = minRate(p, base: base);
       if (i.rate + 0.0001 < min) return '${p.name}: lowest allowed rate is ${min.toStringAsFixed(2)}';
-      final max = maxRate(p) > p.rp ? maxRate(p) : p.rp;
+      final max = maxRate(p, base: base) > p.rp ? maxRate(p, base: base) : p.rp;
       if (i.rate - 0.0001 > max) return '${p.name}: highest allowed rate is ${max.toStringAsFixed(2)}';
     }
     return null;

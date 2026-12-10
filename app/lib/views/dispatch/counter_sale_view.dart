@@ -47,11 +47,11 @@ class _CounterSaleViewState extends State<CounterSaleView> {
   String? _cat;
   bool _busy = false;
 
-  double _defaultRate(Product p) => _walkIn && p.rp > 0 ? p.rp : p.tp;
+  double _defaultRate(Product p) => context.read<OrderController>().basePrice(p, shopId: _shop?.id, walkIn: _walkIn);
 
   List<OrderItem> _items(OrderController oc) => [
         for (final l in _cart)
-          if (l.qty > 0) oc.buildItem(l.p, l.qty, rate: l.rate ?? _defaultRate(l.p))
+          if (l.qty > 0) oc.buildItem(l.p, l.qty, rate: l.rate ?? _defaultRate(l.p), base: _defaultRate(l.p))
       ];
 
   int _qtyOf(Product p) {
@@ -177,7 +177,7 @@ class _CounterSaleViewState extends State<CounterSaleView> {
   }
 
   Future<void> _editRate(_Line l) async {
-    final v = await promptText(context, 'Rate for ${l.p.name} (TP ${num2(l.p.tp)}${l.p.rp > 0 ? ' · RP ${num2(l.p.rp)}' : ''})',
+    final v = await promptText(context, 'Rate for ${l.p.name} (Wholesale ${num2(l.p.tp)}${l.p.rp > 0 ? ' · Retail ${num2(l.p.rp)}' : ''})',
         initial: num2(l.rate ?? _defaultRate(l.p)).replaceAll(',', ''), number: true);
     if (v == null) return;
     final r = double.tryParse(v.trim());
@@ -253,7 +253,7 @@ class _CounterSaleViewState extends State<CounterSaleView> {
                       itemBuilder: (_, i) {
                         final l = _cart[i];
                         final rate = l.rate ?? _defaultRate(l.p);
-                        final amt = oc.buildItem(l.p, l.qty, rate: rate).amount;
+                        final amt = oc.buildItem(l.p, l.qty, rate: rate, base: _defaultRate(l.p)).amount;
                         return Row(children: [
                           ProductThumb(imageId: l.p.imageId, name: l.p.name, size: 52),
                           const SizedBox(width: 10),
