@@ -205,6 +205,7 @@ Set<String> defaultPermissions(UserRole role) {
         Scr.vanStock: _v,
         Scr.schemes: _v,
         Scr.outstanding: _v,
+        Scr.recovery: _va, // own bills only
         Scr.settings: _v,
       });
     case UserRole.salesman:

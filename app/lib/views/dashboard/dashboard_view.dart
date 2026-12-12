@@ -355,8 +355,11 @@ class _QuickActions extends StatelessWidget {
     final auth = context.watch<AuthController>();
     final items = <(String, IconData, Color)>[
       (Scr.booking, Icons.add_shopping_cart_rounded, AppColors.navy),
-      (Scr.delivery, Icons.delivery_dining_rounded, AppColors.teal),
+      (Scr.orders, Icons.fact_check_rounded, AppColors.amber),
+      (Scr.invoices, Icons.receipt_long_rounded, AppColors.blue),
       (Scr.recovery, Icons.payments_rounded, AppColors.green),
+      (Scr.outstanding, Icons.account_balance_wallet_rounded, AppColors.red),
+      (Scr.delivery, Icons.delivery_dining_rounded, AppColors.teal),
       (Scr.returns, Icons.assignment_return_rounded, AppColors.purple),
       (Scr.purchases, Icons.inventory_rounded, AppColors.amber),
       (Scr.loadSheets, Icons.local_shipping_rounded, AppColors.blue),
