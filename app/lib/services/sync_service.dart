@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../models/base_model.dart';
 import 'local_db.dart';
 import 'image_service.dart';
 import 'number_service.dart';
@@ -122,6 +123,8 @@ class SyncService {
       await ImageService.instance.uploadPending();
 
       // ---- Reserve unique number blocks (orders / bills / vouchers) ----
+      final numbering = LocalDb.instance.get(Col.appSettings, 'numbering');
+      if (numbering != null) NumberService.instance.applyInvoiceEpoch(toI(numbering['invoiceEpoch']));
       await _topUpNumbers();
 
       _s.lastSyncAt = DateTime.now();

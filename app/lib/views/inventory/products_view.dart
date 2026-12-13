@@ -11,6 +11,7 @@ import '../../models/user.dart';
 import '../shell/shell_page.dart';
 import '../../services/image_service.dart';
 import '../widgets/common.dart';
+import '../widgets/product_filter.dart';
 import '../widgets/product_image.dart';
 
 class ProductsView extends StatefulWidget {
@@ -22,20 +23,43 @@ class ProductsView extends StatefulWidget {
 
 class _ProductsViewState extends State<ProductsView> {
   String _q = '';
-  String _cat = 'All';
+  ProductFilter _filter = ProductFilter();
+  String _pm = 'ws';
 
   @override
   Widget build(BuildContext context) {
     final inv = context.watch<InventoryController>();
     final auth = context.watch<AuthController>();
-    final list = inv.products
-        .where((p) =>
-            (_cat == 'All' || p.category == _cat) &&
-            (_q.isEmpty || p.name.toLowerCase().contains(_q) || inv.companyName(p.companyId).toLowerCase().contains(_q)))
-        .toList();
+    double price(Product p) => _pm == 'rt' && p.rp > 0 ? p.rp : p.tp;
+    final list = _filter.apply(context, inv.products, q: _q, stockOf: (p) => inv.warehouseQty(p.id), priceOf: price);
+    // company-wise groups (when sorted by name)
+    final grouped = _filter.sort == 'name';
+    final rows = <Object>[]; // String = company header, Product = row
+    if (grouped) {
+      final byCo = <String, List<Product>>{};
+      for (final p in list) {
+        byCo.putIfAbsent(p.companyId, () => []).add(p);
+      }
+      final ids = byCo.keys.toList()..sort((a, b) => inv.companyName(a).toLowerCase().compareTo(inv.companyName(b).toLowerCase()));
+      for (final id in ids) {
+        rows.add(id);
+        rows.addAll(byCo[id]!);
+      }
+    } else {
+      rows.addAll(list);
+    }
+    final canEdit = auth.can(Scr.products, PermAction.edit);
 
     return ShellPage(
       title: 'Products',
+      actions: [
+        if (canEdit)
+          IconButton(
+            tooltip: 'Categories',
+            icon: const Icon(Icons.category_rounded),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CategoriesView())),
+          ),
+      ],
       fab: auth.can(Scr.products, PermAction.add)
           ? FloatingActionButton.extended(
               onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProductForm())),
@@ -45,52 +69,72 @@ class _ProductsViewState extends State<ProductsView> {
           : null,
       body: Column(children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-          child: SearchField(hint: 'Search product or company', onChanged: (v) => setState(() => _q = v.toLowerCase())),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          child: Row(children: [
+            Expanded(child: SearchField(hint: 'Search product or company', onChanged: (v) => setState(() => _q = v.toLowerCase()))),
+            const SizedBox(width: 6),
+            FilterButton(filter: _filter, onChanged: (f) => setState(() => _filter = f)),
+          ]),
         ),
-        SizedBox(
-          height: 42,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            children: [
-              for (final c in ['All', ...productCategories])
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: ChoiceChip(
-                    label: Text(c),
-                    selected: _cat == c,
-                    onSelected: (_) => setState(() => _cat = c),
-                  ),
-                ),
-            ],
-          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+          child: Row(children: [
+            PriceModeSwitch(value: _pm, onChanged: (v) => setState(() => _pm = v)),
+            const SizedBox(width: 8),
+            Expanded(child: FilterChipsRow(filter: _filter, onChanged: (f) => setState(() => _filter = f))),
+            if (_filter.activeCount == 0)
+              Text('${list.length} items', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+          ]),
         ),
         Expanded(
           child: list.isEmpty
-              ? const EmptyState(icon: Icons.cookie_outlined, text: 'No products yet', sub: 'Add candies, chocolates, biscuits and gums')
+              ? EmptyState(
+                  icon: Icons.cookie_outlined,
+                  text: inv.products.isEmpty ? 'No products yet' : 'No product found',
+                  sub: inv.products.isEmpty ? 'Add candies, chocolates, biscuits and gums' : null)
               : ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 90),
-                  itemCount: list.length,
+                  itemCount: rows.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 10),
                   itemBuilder: (_, i) {
-                    final p = list[i];
+                    final r = rows[i];
+                    if (r is String) {
+                      final n = list.where((p) => p.companyId == r).length;
+                      return Padding(
+                        padding: EdgeInsets.only(top: i == 0 ? 0 : 8),
+                        child: Row(children: [
+                          const Icon(Icons.business_rounded, size: 16, color: AppColors.navy),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(inv.companyName(r),
+                                style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+                          ),
+                          Text('$n', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                        ]),
+                      );
+                    }
+                    final p = r as Product;
                     final stock = inv.warehouseQty(p.id);
                     final low = p.lowStockPieces > 0 && stock <= p.lowStockPieces;
                     return AppCard(
-                      onTap: auth.can(Scr.products, PermAction.edit)
-                          ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProductForm(product: p)))
-                          : null,
+                      onTap: canEdit ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProductForm(product: p))) : null,
                       child: Row(children: [
                         ProductThumb(imageId: p.imageId, name: p.name, size: 46),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                            Text('${inv.companyName(p.companyId)} · ${p.category} · ${p.piecesPerBox}×${p.boxesPerCarton}',
+                            Text('${grouped ? '' : '${inv.companyName(p.companyId)} · '}${p.category} · ${p.piecesPerBox}×${p.boxesPerCarton}',
                                 style: const TextStyle(fontSize: 12, color: AppColors.muted)),
                             const SizedBox(height: 4),
-                            Text('Wholesale ${num2(p.tp)} · Retail ${num2(p.rp)}', style: const TextStyle(fontSize: 12)),
+                            Text.rich(TextSpan(children: [
+                              TextSpan(
+                                  text: '${_pm == 'rt' && p.rp > 0 ? 'Retail' : 'WS'} ${num2(price(p))}',
+                                  style: const TextStyle(fontWeight: FontWeight.w700)),
+                              TextSpan(
+                                  text: _pm == 'rt' ? '  ·  WS ${num2(p.tp)}' : (p.rp > 0 ? '  ·  Retail ${num2(p.rp)}' : ''),
+                                  style: const TextStyle(color: AppColors.muted)),
+                            ]), style: const TextStyle(fontSize: 12)),
                           ]),
                         ),
                         Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -101,21 +145,75 @@ class _ProductsViewState extends State<ProductsView> {
                           if (low && p.active) const StatusChip('low stock', color: AppColors.red),
                         ]),
                       ]),
-                    ).entrance(i);
+                    );
                   },
                 ),
         ),
       ]),
     );
   }
+}
 
-  Color _catColor(String c) => const {
-        'Candy': AppColors.red,
-        'Chocolate': Color(0xFF7B4A2E),
-        'Biscuit': AppColors.amber,
-        'Gum': AppColors.green,
-      }[c] ??
-      AppColors.navy;
+/// Category master: add / rename / delete (delete only when empty).
+class CategoriesView extends StatelessWidget {
+  const CategoriesView({super.key});
+
+  Future<void> _edit(BuildContext context, {String? old}) async {
+    final inv = context.read<InventoryController>();
+    final v = await promptText(context, old == null ? 'New category' : 'Rename category', initial: old ?? '');
+    if (v == null || !context.mounted) return;
+    final err = old == null ? await inv.addCategory(v) : await inv.renameCategory(old, v);
+    if (context.mounted) handleResult(context, err, success: old == null ? 'Category added' : 'Category renamed');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final inv = context.watch<InventoryController>();
+    final cats = inv.categories;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Categories')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _edit(context),
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('Category'),
+      ),
+      body: cats.isEmpty
+          ? const EmptyState(icon: Icons.category_outlined, text: 'No categories yet')
+          : ListView.separated(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
+              itemCount: cats.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 8),
+              itemBuilder: (_, i) {
+                final c = cats[i];
+                final n = inv.productsInCategory(c);
+                return AppCard(
+                  padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
+                  child: Row(children: [
+                    const Icon(Icons.label_rounded, color: AppColors.blue),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(c, style: const TextStyle(fontWeight: FontWeight.w700)),
+                        Text('$n product${n == 1 ? '' : 's'}', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                      ]),
+                    ),
+                    IconButton(tooltip: 'Rename', icon: const Icon(Icons.edit_rounded), onPressed: () => _edit(context, old: c)),
+                    IconButton(
+                      tooltip: 'Delete',
+                      icon: const Icon(Icons.delete_outline_rounded, color: AppColors.red),
+                      onPressed: () async {
+                        final ok = await confirmDialog(context, 'Delete category', 'Delete "$c"?', color: AppColors.red);
+                        if (!ok || !context.mounted) return;
+                        final err = await inv.deleteCategory(c);
+                        if (context.mounted) handleResult(context, err, success: 'Category deleted');
+                      },
+                    ),
+                  ]),
+                );
+              },
+            ),
+    );
+  }
 }
 
 class ProductForm extends StatefulWidget {
@@ -222,10 +320,13 @@ class _ProductFormState extends State<ProductForm> {
           ),
         const Gap(),
         DropdownButtonFormField<String>(
-          value: p.category,
+          value: p.category.trim().isEmpty ? null : p.category.trim(),
           decoration: const InputDecoration(labelText: 'Category'),
-          items: [for (final c in productCategories) DropdownMenuItem(value: c, child: Text(c))],
-          onChanged: (v) => setState(() => p.category = v ?? 'Candy'),
+          items: [
+            for (final c in {...inv.categories, if (p.category.trim().isNotEmpty) p.category.trim()})
+              DropdownMenuItem(value: c, child: Text(c)),
+          ],
+          onChanged: (v) => setState(() => p.category = v ?? p.category),
         ),
         const SectionTitle('Packing (carton → box → piece)'),
         Row(children: [

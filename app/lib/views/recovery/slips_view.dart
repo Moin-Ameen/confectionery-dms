@@ -13,10 +13,20 @@ import '../../models/user.dart';
 import '../../services/bt_printer_service.dart';
 import '../../services/pdf_service.dart';
 import '../shell/shell_page.dart';
+import '../widgets/booker_picker.dart';
 import '../widgets/common.dart';
 
-class SlipsView extends StatelessWidget {
+class SlipsView extends StatefulWidget {
   const SlipsView({super.key});
+
+  @override
+  State<SlipsView> createState() => _SlipsViewState();
+}
+
+class _SlipsViewState extends State<SlipsView> {
+  String? _booker;
+  DateTimeRange? _range;
+  String _rangeLabel = 'All time';
 
   @override
   Widget build(BuildContext context) {
@@ -25,6 +35,8 @@ class SlipsView extends StatelessWidget {
     final me = auth.user!;
     var slips = rc.slips;
     if (me.role.isField) slips = slips.where((s) => s.salesmanId == me.id).toList();
+    if (_booker != null) slips = slips.where((s) => s.salesmanId == _booker).toList();
+    if (_range != null) slips = slips.where((s) => inDateRange(DateTime.tryParse(s.day) ?? DateTime(2000), _range)).toList();
     final tabs = [
       (SlipStatus.submitted, 'To approve'),
       (SlipStatus.open, 'Open'),
@@ -35,8 +47,36 @@ class SlipsView extends StatelessWidget {
       child: ShellPage(
         title: 'Daily Recovery Slips',
         bottom: TabBar(tabs: [for (final t in tabs) Tab(text: '${t.$2} (${slips.where((s) => s.status == t.$1).length})')]),
-        body: TabBarView(children: [
-          for (final t in tabs) _list(context, rc, slips.where((s) => s.status == t.$1).toList()),
+        body: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: Row(children: [
+              if (!me.role.isField) ...[
+                Expanded(child: BookerFilterButton(value: _booker, allLabel: 'All staff', onChanged: (v) => setState(() => _booker = v))),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.date_range_rounded, size: 18),
+                  label: Text(_rangeLabel, overflow: TextOverflow.ellipsis),
+                  onPressed: () async {
+                    final r = await pickDateRangePreset(context, _rangeLabel);
+                    if (r != null) {
+                      setState(() {
+                        _range = r.$1;
+                        _rangeLabel = r.$2;
+                      });
+                    }
+                  },
+                ),
+              ),
+            ]),
+          ),
+          Expanded(
+            child: TabBarView(children: [
+              for (final t in tabs) _list(context, rc, slips.where((s) => s.status == t.$1).toList()),
+            ]),
+          ),
         ]),
       ),
     );

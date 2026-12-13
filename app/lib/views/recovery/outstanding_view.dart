@@ -8,6 +8,7 @@ import '../../controllers/user_controller.dart';
 import '../../services/pdf_service.dart';
 import '../booking/shops_view.dart';
 import '../shell/shell_page.dart';
+import '../widgets/booker_picker.dart';
 import '../widgets/common.dart';
 
 /// Outstanding & aging – by shop and by booker, with a date filter on invoice date.
@@ -45,7 +46,7 @@ class _Group {
 
 class _OutstandingViewState extends State<OutstandingView> with SingleTickerProviderStateMixin {
   late final TabController _tabs = TabController(length: 2, vsync: this)..addListener(() => setState(() {}));
-  String? _route;
+  String? _booker; // null = all bookers
   DateTimeRange? _range;
   String _rangeLabel = 'All time';
 
@@ -110,13 +111,16 @@ class _OutstandingViewState extends State<OutstandingView> with SingleTickerProv
     final shops = context.watch<ShopController>();
     final users = context.watch<UserController>();
 
-    bool shopOk(String shopId) => shops.canSeeShop(shopId) && (_route == null || shops.shop(shopId)?.routeId == _route);
+    bool shopOk(String shopId) => shops.canSeeShop(shopId);
 
-    final bills = shops.allPendingBills().where((b) => shopOk(b.order.shopId) && _inRange(b)).toList();
+    final bills = shops
+        .allPendingBills()
+        .where((b) => shopOk(b.order.shopId) && _inRange(b) && (_booker == null || b.order.bookerId == _booker))
+        .toList();
 
     // ---- by shop ----
     final List<AgingRow> shopRows;
-    if (_range == null && !shops.isScoped) {
+    if (_range == null && _booker == null && !shops.isScoped) {
       shopRows = rc.aging().where((r) => shopOk(r.shopId)).toList();
     } else {
       final g = <String, _Group>{};
@@ -136,12 +140,12 @@ class _OutstandingViewState extends State<OutstandingView> with SingleTickerProv
     final billsTotal = bookerRows.fold(0.0, (s, g) => s + g.total);
 
     final total = _tabs.index == 0 ? shopRows.fold(0.0, (s, r) => s + r.balance) : billsTotal;
-    final opening = _range == null ? shopRows.fold(0.0, (s, r) => s + r.balance) - billsTotal : 0.0;
+    final opening = _range == null && _booker == null ? shopRows.fold(0.0, (s, r) => s + r.balance) - billsTotal : 0.0;
     double ageSum(int k) => _tabs.index == 0
         ? shopRows.fold(0.0, (s, r) => s + [r.d0to7, r.d8to15, r.d16to30, r.d30plus][k])
         : bookerRows.fold(0.0, (s, g) => s + [g.d0, g.d8, g.d16, g.d30][k]);
 
-    final filterLine = '${_route == null ? 'All routes' : 'Route: ${shops.routeName(_route!)}'} · $_rangeLabel';
+    final filterLine = '${_booker == null ? 'All bookers' : 'Booker: ${users.nameOf(_booker!)}'} · $_rangeLabel';
     PrintDoc doc() => _tabs.index == 0
         ? PrintDoc(
             title: 'OUTSTANDING – BY SHOP',
@@ -184,6 +188,10 @@ class _OutstandingViewState extends State<OutstandingView> with SingleTickerProv
 
     Widget filters() => Column(children: [
           Row(children: [
+            if (!shops.isScoped) ...[
+              Expanded(child: BookerFilterButton(value: _booker, onChanged: (v) => setState(() => _booker = v))),
+              const SizedBox(width: 8),
+            ],
             Expanded(
               child: OutlinedButton.icon(
                 icon: const Icon(Icons.date_range_rounded, size: 18),
@@ -201,21 +209,6 @@ class _OutstandingViewState extends State<OutstandingView> with SingleTickerProv
                 }),
               ),
           ]),
-          const Gap(6),
-          SizedBox(
-            height: 42,
-            child: ListView(scrollDirection: Axis.horizontal, children: [
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(label: const Text('All routes'), selected: _route == null, onSelected: (_) => setState(() => _route = null)),
-              ),
-              for (final r in shops.myRoutes)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(label: Text(r.name), selected: _route == r.id, onSelected: (_) => setState(() => _route = r.id)),
-                ),
-            ]),
-          ),
           const Gap(),
           AppCard(
             gradient: AppColors.soft(AppColors.amber),

@@ -53,6 +53,13 @@ class NumberService {
     return n;
   }
 
+  /// Owner renumbered invoices on the server: drop number blocks of the old series once.
+  void applyInvoiceEpoch(int epoch) {
+    if (epoch <= 0 || (_p.getInt('invoiceEpoch') ?? 0) == epoch) return;
+    _save('invoices', []);
+    _p.setInt('invoiceEpoch', epoch);
+  }
+
   void addBlock(String col, int from, int to) {
     if (to < from) return;
     final blocks = _blocks(col)..add([from, to]);

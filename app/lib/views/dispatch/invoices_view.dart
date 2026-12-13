@@ -10,6 +10,7 @@ import '../../controllers/shop_controller.dart';
 import '../../models/order.dart';
 import '../admin/data_cleanup_view.dart';
 import '../shell/shell_page.dart';
+import '../widgets/booker_picker.dart';
 import '../widgets/common.dart';
 import 'orders_view.dart';
 
@@ -35,6 +36,7 @@ class InvoicesView extends StatefulWidget {
 class _InvoicesViewState extends State<InvoicesView> {
   String _q = '';
   String _filter = 'all';
+  String? _booker;
 
   static const _filters = [
     ('all', 'All'),
@@ -86,9 +88,12 @@ class _InvoicesViewState extends State<InvoicesView> {
     final list = oc.visibleOrders.where((o) => o.invoiceNo > 0).where((o) {
       final pending = o.isInvoiced ? o.net - (recovered[o.id] ?? 0) : 0.0;
       if (!_match(o, pending)) return false;
+      if (_booker != null && o.bookerId != _booker && o.salesmanId != _booker) return false;
       if (q.isEmpty) return true;
+      // "12", "0012", "INV-0012" all find invoice 12
+      final digits = q.replaceAll(RegExp(r'[^0-9]'), '').replaceFirst(RegExp(r'^0+'), '');
       return o.invoiceLabel.toLowerCase().contains(q) ||
-          '${o.invoiceNo}'.contains(q) ||
+          (digits.isNotEmpty && '${o.invoiceNo}'.startsWith(digits)) ||
           shops.shopName(o.shopId).toLowerCase().contains(q);
     }).toList()
       ..sort((a, b) => b.invoiceNo.compareTo(a.invoiceNo));
@@ -101,7 +106,16 @@ class _InvoicesViewState extends State<InvoicesView> {
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-          child: SearchField(hint: 'Invoice no. (e.g. 1001) or shop', onChanged: (v) => setState(() => _q = v)),
+          child: Row(children: [
+            Expanded(child: SearchField(hint: 'Invoice no. (e.g. 12) or shop', onChanged: (v) => setState(() => _q = v))),
+            if (!shops.isScoped) ...[
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 150),
+                child: BookerFilterButton(value: _booker, allLabel: 'All staff', onChanged: (v) => setState(() => _booker = v)),
+              ),
+            ],
+          ]),
         ),
         SizedBox(
           height: 42,

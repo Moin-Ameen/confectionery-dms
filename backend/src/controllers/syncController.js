@@ -176,14 +176,20 @@ async function reserve(req, res, next) {
     // never hand out a number already used (e.g. data created before the server existed)
     let maxUsed;
     if (col === 'invoices') {
-      // invoice series starts at 1001 and lives inside orders.data.invoiceNo
-      const top = await db
-        .collection('orders')
-        .find({}, { projection: { 'data.invoiceNo': 1 } })
-        .sort({ 'data.invoiceNo': -1 })
-        .limit(1)
-        .toArray();
-      maxUsed = Math.max(1000, Number(top[0]?.data?.invoiceNo) || 0);
+      // invoice no. lives inside orders.data.invoiceNo (INV-0001 …). After an owner "renumber" the counter
+      // alone decides (old numbers of the previous series must not push it up again).
+      const numbering = await db.collection('app_settings').findOne({ _id: 'numbering' });
+      if (numbering?.data?.invoiceRenumbered) {
+        maxUsed = 0;
+      } else {
+        const top = await db
+          .collection('orders')
+          .find({}, { projection: { 'data.invoiceNo': 1 } })
+          .sort({ 'data.invoiceNo': -1 })
+          .limit(1)
+          .toArray();
+        maxUsed = Number(top[0]?.data?.invoiceNo) || 0;
+      }
     } else {
       const top = await db
         .collection(col)

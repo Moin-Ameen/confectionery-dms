@@ -27,10 +27,11 @@ class Col {
   static const alerts = 'alerts';
   static const appSettings = 'app_settings';
   static const deletedLog = 'deleted_log'; // record of everything deleted (never removed)
+  static const vanTrips = 'van_trips'; // van load → spot sales → closing
 
   static const all = [
     users, companies, products, stockMoves, purchases, routes, shops, schemes, orders,
-    loadSheets, returns, recoveries, slips, accounts, vouchers, pings, logs, alerts, appSettings, deletedLog,
+    loadSheets, returns, recoveries, slips, accounts, vouchers, pings, logs, alerts, appSettings, deletedLog, vanTrips,
   ];
 }
 
@@ -118,6 +119,13 @@ class LocalDb {
     return max + 1;
   }
 
+  /// Called after every LOCAL change (dirty write) – the sync controller pushes it a few seconds later.
+  static void Function()? onLocalChange;
+
+  void _touched(bool dirty) {
+    if (dirty) onLocalChange?.call();
+  }
+
   Future<void> put(String col, Map<String, dynamic> data, {bool dirty = true}) async {
     final id = data['id'] as String;
     _cache.putIfAbsent(col, () => {})[id] = data;
@@ -133,6 +141,7 @@ class LocalDb {
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    _touched(dirty);
   }
 
   Future<void> putMany(String col, List<Map<String, dynamic>> list, {bool dirty = true}) async {
@@ -155,6 +164,7 @@ class LocalDb {
       );
     }
     await batch.commit(noResult: true);
+    _touched(dirty);
   }
 
   /// Soft delete so the deletion can be synced.
@@ -172,6 +182,7 @@ class LocalDb {
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    _touched(dirty);
   }
 
   Future<List<SyncChange>> dirtyChanges({int limit = 500}) async {

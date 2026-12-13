@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -21,6 +23,12 @@ TileLayer osmTiles() => TileLayer(
       userAgentPackageName: 'com.cashlifypos.confectionery_distribution',
     );
 
+/// Free Esri World Imagery (satellite) tiles.
+TileLayer satelliteTiles() => TileLayer(
+      urlTemplate: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      userAgentPackageName: 'com.cashlifypos.confectionery_distribution',
+    );
+
 String agoText(DateTime t) {
   final d = DateTime.now().difference(t);
   if (d.inMinutes < 1) return 'just now';
@@ -39,6 +47,24 @@ class LiveMapView extends StatefulWidget {
 class _LiveMapViewState extends State<LiveMapView> {
   final _map = MapController();
   bool _showShops = false;
+  bool _satellite = false;
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    // pull new positions every 30 s and refresh the "x min ago" labels
+    _tick = Timer.periodic(const Duration(seconds: 30), (_) {
+      context.read<SyncController>().syncNow();
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -55,6 +81,11 @@ class _LiveMapViewState extends State<LiveMapView> {
       title: 'Live Location',
       actions: [
         IconButton(
+          tooltip: _satellite ? 'Map' : 'Satellite',
+          icon: Icon(_satellite ? Icons.map_rounded : Icons.satellite_alt_rounded),
+          onPressed: () => setState(() => _satellite = !_satellite),
+        ),
+        IconButton(
           tooltip: 'Show shops',
           icon: Icon(_showShops ? Icons.store_rounded : Icons.store_outlined),
           onPressed: () => setState(() => _showShops = !_showShops),
@@ -68,7 +99,7 @@ class _LiveMapViewState extends State<LiveMapView> {
             mapController: _map,
             options: MapOptions(initialCenter: center, initialZoom: 12),
             children: [
-              osmTiles(),
+              _satellite ? satelliteTiles() : osmTiles(),
               if (_showShops)
                 MarkerLayer(markers: [
                   for (final s in shops.activeShops.where((s) => s.lat != null))
@@ -83,8 +114,8 @@ class _LiveMapViewState extends State<LiveMapView> {
                 for (final u in staff)
                   Marker(
                     point: LatLng(latest[u.id]!.lat, latest[u.id]!.lng),
-                    width: 130,
-                    height: 62,
+                    width: 140,
+                    height: 66,
                     alignment: Alignment.topCenter,
                     child: _Pin(user: u, ping: latest[u.id]!),
                   ),
@@ -158,7 +189,8 @@ class _Pin extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = user.role == UserRole.booker ? AppColors.navy : AppColors.teal;
+    final stale = DateTime.now().difference(ping.time).inMinutes >= 15;
+    final c = stale ? AppColors.muted : (user.role == UserRole.booker ? AppColors.navy : AppColors.teal);
     return Column(mainAxisSize: MainAxisSize.min, children: [
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -167,7 +199,7 @@ class _Pin extends StatelessWidget {
           borderRadius: BorderRadius.circular(10),
           boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 6)],
         ),
-        child: Text(user.name.split(' ').first,
+        child: Text('${user.name.split(' ').first} · ${agoText(ping.time)}',
             style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
       ),
       Icon(Icons.location_on_rounded, color: c, size: 32),

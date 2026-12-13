@@ -90,6 +90,22 @@ class BackupService {
     }
   }
 
+  /// Owner: renumber all invoices on the server as INV-0001, 0002 … (date order). Error or null.
+  Future<String?> renumberInvoices({required String username, required String password}) async {
+    try {
+      final res = await http
+          .post(Uri.parse(_url('/api/admin/invoices/renumber')),
+              headers: _headers, body: jsonEncode({'username': username, 'password': password}))
+          .timeout(const Duration(minutes: 3));
+      if (res.statusCode == 403) return 'Owner password is wrong';
+      if (res.statusCode == 409) return 'A backup is running – try again in a minute';
+      if (res.statusCode >= 300) return 'Renumber failed (server ${res.statusCode})';
+      return null;
+    } catch (_) {
+      return 'No internet / server not reachable';
+    }
+  }
+
   /// Downloads a server backup to the phone; returns the file.
   Future<File> download(BackupFile f) async {
     final res = await http

@@ -15,6 +15,7 @@ import 'controllers/return_controller.dart';
 import 'controllers/shop_controller.dart';
 import 'controllers/sync_controller.dart';
 import 'controllers/tracking_controller.dart';
+import 'controllers/van_controller.dart';
 import 'controllers/update_controller.dart';
 import 'controllers/user_controller.dart';
 import 'services/local_db.dart';
@@ -47,6 +48,7 @@ Future<void> main() async {
   final updates = UpdateController();
   final invoiceDesign = InvoiceSettingsController();
   final cleanup = CleanupController(inventory, sync);
+  final vans = VanController(inventory, orders, accounts);
 
   await accounts.ensureChart();
   // Offline-only install: create admin/1234 right away.
@@ -77,6 +79,7 @@ Future<void> main() async {
       ChangeNotifierProvider.value(value: updates),
       ChangeNotifierProvider.value(value: invoiceDesign),
       ChangeNotifierProvider.value(value: cleanup),
+      ChangeNotifierProvider.value(value: vans),
     ],
     child: const DistributionApp(),
   ));

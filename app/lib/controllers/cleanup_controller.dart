@@ -529,6 +529,18 @@ class CleanupController extends BaseController {
     return null;
   }
 
+  /// Owner: invoices become INV-0001 … in date order (server side), then sync.
+  Future<String?> renumberInvoices({required String password}) async {
+    final err = checkOwner(password);
+    if (err != null) return err;
+    if (!await sync.syncNow()) return 'Internet is needed';
+    final r = await BackupService.instance.renumberInvoices(username: Session.user!.username, password: password);
+    if (r != null) return r;
+    await sync.syncNow();
+    changed();
+    return null;
+  }
+
   /// Owner restores a server backup (server checks the owner password again).
   Future<String?> restore(BackupFile f, {required String password}) async {
     final err = checkOwner(password);

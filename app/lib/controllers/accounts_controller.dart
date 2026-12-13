@@ -512,6 +512,43 @@ class AccountsController extends BaseController {
     ]);
   }
 
+  /// Van sale paid in cash: shop khata credited, the money is "with the van salesman" until closing.
+  Future<void> postVanCash({
+    required String refId,
+    required String shopId,
+    required String salesmanId,
+    required double amount,
+    required String narration,
+  }) async {
+    if (amount <= 0) return;
+    await post(id: 'cr-$refId', type: VoucherType.cashReceipt, refId: refId, narration: narration, lines: [
+      VoucherLine(accountId: _id(SysAcc.salesmanRecv), debit: amount, partyType: PartyType.salesman, partyId: salesmanId, memo: 'Van cash'),
+      VoucherLine(accountId: _id(SysAcc.receivable), credit: amount, partyType: PartyType.shop, partyId: shopId),
+    ]);
+  }
+
+  /// Van closing: cash counted by cashier. Salesman owed [expected]; short stays on his account, excess is income.
+  Future<void> postVanSettlement({
+    required String refId,
+    required String salesmanId,
+    required double expected,
+    required double received,
+    required String narration,
+  }) async {
+    if (expected <= 0.009 && received <= 0.009) return;
+    final excess = received - expected;
+    await post(id: 'van-$refId', type: VoucherType.cashReceipt, refId: refId, narration: narration, lines: [
+      VoucherLine(accountId: _id(SysAcc.cash), debit: received, memo: 'Van cash received'),
+      VoucherLine(
+          accountId: _id(SysAcc.salesmanRecv),
+          credit: excess > 0 ? expected : received,
+          partyType: PartyType.salesman,
+          partyId: salesmanId,
+          memo: excess < -0.009 ? 'Van cash (short ${(-excess).toStringAsFixed(0)} still on salesman)' : 'Van cash'),
+      if (excess > 0.009) VoucherLine(accountId: _id(SysAcc.otherIncome), credit: excess, memo: 'Van cash excess'),
+    ]);
+  }
+
   /// Items returned at delivery: reduce sale & shop khata, put cost back to stock.
   Future<void> postInvoiceEdit({
     required String refId,

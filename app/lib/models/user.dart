@@ -1,6 +1,6 @@
 import 'base_model.dart';
 
-enum UserRole { owner, manager, accountant, cashier, storekeeper, booker, salesman }
+enum UserRole { owner, manager, accountant, cashier, storekeeper, booker, salesman, vanSalesman }
 
 extension UserRoleX on UserRole {
   String get label => const {
@@ -11,9 +11,10 @@ extension UserRoleX on UserRole {
         UserRole.storekeeper: 'Store Keeper',
         UserRole.booker: 'Booker',
         UserRole.salesman: 'Salesman',
+        UserRole.vanSalesman: 'Van Salesman',
       }[this]!;
 
-  bool get isField => this == UserRole.booker || this == UserRole.salesman;
+  bool get isField => this == UserRole.booker || this == UserRole.salesman || this == UserRole.vanSalesman;
   bool get isAdminLevel => this == UserRole.owner || this == UserRole.manager;
 }
 

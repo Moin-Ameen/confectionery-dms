@@ -48,6 +48,7 @@ class OrderController extends BaseController {
     if (u == null) return [];
     if (u.role == UserRole.booker) return orders.where((o) => o.bookerId == u.id).toList();
     if (u.role == UserRole.salesman) return orders.where((o) => o.salesmanId == u.id).toList();
+    if (u.role == UserRole.vanSalesman) return orders.where((o) => o.salesmanId == u.id || o.bookerId == u.id).toList();
     return orders;
   }
 
@@ -78,6 +79,55 @@ class OrderController extends BaseController {
   }
 
   bool isRetailShop(String shopId) => shops.shop(shopId)?.isRetail ?? false;
+
+  // ---------------- Price channel (Settings → Business rules → Prices) ----------------
+  /// Mode for a channel: 'shop' (shop's own type), 'ws' (wholesale / TP) or 'rt' (retail).
+  String priceRule(String channel) {
+    final g = db.get(Col.appSettings, 'general') ?? const {};
+    final v = toS(g['price_$channel']);
+    return const ['shop', 'ws', 'rt'].contains(v) ? v : 'shop';
+  }
+
+  /// Staff may flip WS / Retail on the screen (owner / manager always may).
+  bool get canSwitchPrice {
+    final u = Session.user;
+    if (u == null) return false;
+    if (u.role == UserRole.owner || u.role == UserRole.manager) return true;
+    return (db.get(Col.appSettings, 'general') ?? const {})['priceSwitch'] == true;
+  }
+
+  /// true = retail price for this sale. [override] is the WS / Retail switch on the screen ('ws' / 'rt').
+  bool useRetail({required String channel, String? shopId, bool walkIn = false, String? override}) {
+    final m = (override != null && canSwitchPrice) ? override : priceRule(channel);
+    if (m == 'rt') return true;
+    if (m == 'ws') return false;
+    return walkIn || (shopId != null && shopId.isNotEmpty && isRetailShop(shopId));
+  }
+
+  double channelPrice(Product p, {required String channel, String? shopId, bool walkIn = false, String? override}) {
+    final rt = useRetail(channel: channel, shopId: shopId, walkIn: walkIn, override: override);
+    return rt && p.rp > 0 ? p.rp : p.tp;
+  }
+
+  // ---------------- Best sellers (for "sort: best selling") ----------------
+  Map<String, int>? _sold;
+  int _soldAt = 0;
+
+  /// Pieces sold per product in the last 90 days (invoiced bills).
+  Map<String, int> get soldQty {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (_sold != null && now - _soldAt < 60000) return _sold!;
+    final from = DateTime.now().subtract(const Duration(days: 90));
+    final m = <String, int>{};
+    for (final o in orders) {
+      if (o.invoiceNo <= 0 || o.date.isBefore(from) || o.status == OrderStatus.cancelled) continue;
+      for (final i in o.items) {
+        m[i.productId] = (m[i.productId] ?? 0) + i.qty;
+      }
+    }
+    _soldAt = now;
+    return _sold = m;
+  }
 
   double minRate(Product p, {double? base}) {
     final b = base ?? p.tp;
@@ -394,6 +444,7 @@ class OrderController extends BaseController {
     double extraDiscount = 0,
     String notes = '',
     bool override = false,
+    String vanTripId = '', // van sale: stock comes from the salesman's van, cash stays with him till closing
   }) async {
     final lines = items.where((i) => i.qty > 0).toList();
     if (lines.isEmpty) return ('Add at least one item', null);
@@ -403,9 +454,18 @@ class OrderController extends BaseController {
     for (final i in lines) {
       need[i.productId] = (need[i.productId] ?? 0) + i.qty + i.freeQty;
     }
-    final held = committed({OrderStatus.invoiced});
-    final sErr = _shortage(need, (pid) => inv.warehouseQty(pid) - (held[pid] ?? 0), 'Not enough stock (some is kept for invoices waiting dispatch):');
-    if (sErr != null) return (sErr, null);
+    final van = vanTripId.isNotEmpty;
+    final loc = van ? StockLoc.van(Session.userId) : StockLoc.warehouse;
+    if (van) {
+      final trip = db.get(Col.vanTrips, vanTripId);
+      if (trip == null || toS(trip['status']) != 'open') return ('Van trip is closed – ask admin to load the van', null);
+      final sErr = _shortage(need, (pid) => inv.qty(pid, loc), 'Not enough stock in your van:');
+      if (sErr != null) return (sErr, null);
+    } else {
+      final held = committed({OrderStatus.invoiced});
+      final sErr = _shortage(need, (pid) => inv.warehouseQty(pid) - (held[pid] ?? 0), 'Not enough stock (some is kept for invoices waiting dispatch):');
+      if (sErr != null) return (sErr, null);
+    }
 
     final walkIn = shopId.isEmpty;
     if (walkIn) await _ensureWalkIn();
@@ -426,6 +486,8 @@ class OrderController extends BaseController {
     );
     o.extraDiscount = extraDiscount;
     o.counter = true;
+    o.vanTripId = vanTripId;
+    o.vanCash = van && payAccountId.isEmpty;
     o.customerName = customerName.trim();
     o.customerPhone = customerPhone.trim();
     o.customerAddress = customerAddress.trim();
@@ -442,31 +504,41 @@ class OrderController extends BaseController {
     o.status = OrderStatus.delivered;
     o.approvedBy = Session.userId;
     o.paidNow = pay;
-    o.addEvent('booked', Session.userId, 'Counter sale');
-    o.addEvent('approved', Session.userId, o.creditOverridden ? 'Counter sale (credit limit override)' : 'Counter sale');
+    final what = van ? 'Van sale' : 'Counter sale';
+    o.addEvent('booked', Session.userId, what);
+    o.addEvent('approved', Session.userId, o.creditOverridden ? '$what (credit limit override)' : what);
     await _postInvoice(o);
     o.addEvent('invoiced', Session.userId, o.invoiceLabel);
     for (final i in lines) {
-      await inv.consume(i.productId, StockLoc.warehouse, i.qty + i.freeQty, 'sale', o.id);
+      await inv.consume(i.productId, loc, i.qty + i.freeQty, 'sale', o.id);
     }
     o.deliveredAt = DateTime.now();
     o.addEvent('delivered', Session.userId, pay >= o.net - 0.5 ? 'Paid in full' : 'Paid ${_money(pay)} · udhaar ${_money(udhaar)}');
     await db.put(Col.orders, o.toMap());
-    await accounts.postCounterReceipt(
-      refId: o.id,
-      shopId: sid,
-      amount: pay,
-      accountId: payAccountId,
-      narration: 'Counter sale ${o.invoiceLabel} – payment',
-    );
-    await log('counter sale', 'Order', refId: o.id,
+    if (van && payAccountId.isEmpty) {
+      // cash stays with the van salesman until the evening closing
+      await accounts.postVanCash(refId: o.id, shopId: sid, salesmanId: Session.userId, amount: pay,
+          narration: 'Van sale ${o.invoiceLabel} – cash with salesman');
+    } else {
+      await accounts.postCounterReceipt(
+        refId: o.id,
+        shopId: sid,
+        amount: pay,
+        accountId: payAccountId,
+        narration: '$what ${o.invoiceLabel} – payment',
+      );
+    }
+    await log(van ? 'van sale' : 'counter sale', 'Order', refId: o.id,
         details: '${o.invoiceLabel} ${o.customerName.isNotEmpty ? o.customerName : shop.name} ${_money(o.net)} paid ${_money(pay)}');
     changed();
     return (null, o);
   }
 
   /// Counter sales made by anyone (newest first).
-  List<SaleOrder> get counterSales => orders.where((o) => o.counter).toList();
+  List<SaleOrder> get counterSales => orders.where((o) => o.counter && o.vanTripId.isEmpty).toList();
+
+  /// Sales made from a van trip.
+  List<SaleOrder> vanSales(String tripId) => orders.where((o) => o.vanTripId == tripId).toList();
 
   /// Booker / admin edit before approval.
   Future<String?> updatePending(SaleOrder o, List<OrderItem> items, {String notes = ''}) async {
@@ -558,7 +630,7 @@ class OrderController extends BaseController {
   int nextInvoiceNo() {
     final n = NumberService.instance.take('invoices');
     if (n != null) return n;
-    var max = 1000;
+    var max = 0;
     for (final m in db.all(Col.orders)) {
       final v = toI(m['invoiceNo']);
       if (v > max) max = v;

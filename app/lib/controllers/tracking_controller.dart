@@ -20,20 +20,89 @@ class TrackingController extends BaseController {
   bool get onDuty => _s.onDuty;
   DateTime? lastPingAt;
 
+  // ---------------- Duty schedule (admin: Settings → Business rules → Duty timings) ----------------
+  Timer? _dutyTimer;
+  bool? _lastShould;
+
+  Map<String, dynamic> get dutyConfig => db.get(Col.appSettings, 'duty') ?? const {'id': 'duty'};
+  bool get scheduleOn => dutyConfig['enabled'] == true;
+  /// Staff cannot switch duty off themselves (during duty hours).
+  bool get dutyLocked => dutyConfig['lock'] == true;
+
+  /// (on, off) "HH:mm" for a user – own timing if admin set one, else the default.
+  (String, String) dutyTimes(String userId) {
+    final users = Map<String, dynamic>.from((dutyConfig['users'] as Map?) ?? const {});
+    final own = users[userId];
+    if (own is Map && toS(own['on']).isNotEmpty && toS(own['off']).isNotEmpty) return (toS(own['on']), toS(own['off']));
+    final on = toS(dutyConfig['on']), off = toS(dutyConfig['off']);
+    return (on.isEmpty ? '09:00' : on, off.isEmpty ? '18:00' : off);
+  }
+
+  bool hasOwnTimes(String userId) => ((dutyConfig['users'] as Map?) ?? const {})[userId] is Map;
+
+  static int _min(String hm) {
+    final p = hm.split(':');
+    return (int.tryParse(p.first) ?? 0) * 60 + (p.length > 1 ? int.tryParse(p[1]) ?? 0 : 0);
+  }
+
+  /// Should this user be on duty right now by the schedule? null = no schedule.
+  bool? shouldBeOn(String userId, [DateTime? at]) {
+    if (!scheduleOn) return null;
+    final off = (dutyConfig['offDays'] as List? ?? const []).map((e) => toI(e)).toSet();
+    final t = at ?? DateTime.now();
+    if (off.contains(t.weekday)) return false;
+    final (a, b) = dutyTimes(userId);
+    final now = t.hour * 60 + t.minute, s = _min(a), e = _min(b);
+    return s <= e ? (now >= s && now < e) : (now >= s || now < e); // also night shifts
+  }
+
+  Future<void> saveDutyConfig(Map<String, dynamic> m) async {
+    await db.put(Col.appSettings, {...m, 'id': 'duty'});
+    await log('edited', 'Duty timings');
+    _lastShould = null;
+    changed();
+  }
+
+  /// Runs every minute: switches duty on / off by the schedule (only when the schedule changes state,
+  /// so a booker can still start early / stay late).
+  void _dutyTick() {
+    final u = Session.user;
+    if (u == null || !u.role.isField) {
+      _lastShould = null;
+      return;
+    }
+    final should = shouldBeOn(u.id);
+    if (should == null) {
+      _lastShould = null;
+      return;
+    }
+    if (_lastShould == should) return;
+    _lastShould = should;
+    if (should && !onDuty) {
+      setDuty(true, auto: true);
+    } else if (!should && onDuty) {
+      setDuty(false, auto: true);
+    }
+  }
+
   /// Start / stop duty tracking (bookers & salesmen).
-  Future<String?> setDuty(bool on) async {
+  Future<String?> setDuty(bool on, {bool auto = false}) async {
+    if (!on && !auto && dutyLocked && (shouldBeOn(Session.userId) ?? false)) {
+      final (_, off) = dutyTimes(Session.userId);
+      return 'Duty is set by admin – it goes off automatically at $off';
+    }
     if (on) {
       final ok = await _gps.ensurePermission();
       if (!ok) return 'Please turn on location and allow permission';
       _s.onDuty = true;
-      await log('duty-on', 'GPS');
+      await log('duty-on', 'GPS', details: auto ? 'auto (duty timing)' : '');
       _start();
       await ping();
     } else {
       _s.onDuty = false;
       _timer?.cancel();
       _timer = null;
-      await log('duty-off', 'GPS');
+      await log('duty-off', 'GPS', details: auto ? 'auto (duty timing)' : '');
     }
     notifyListeners();
     return null;
@@ -42,6 +111,9 @@ class TrackingController extends BaseController {
   /// Call on app start to resume tracking if duty was on.
   void resume() {
     if (_s.onDuty && Session.user != null && Session.isField) _start();
+    _dutyTimer?.cancel();
+    _dutyTimer = Timer.periodic(const Duration(minutes: 1), (_) => _dutyTick());
+    Future.delayed(const Duration(seconds: 5), _dutyTick);
   }
 
   void _start() {
@@ -222,6 +294,7 @@ class TrackingController extends BaseController {
   @override
   void dispose() {
     _timer?.cancel();
+    _dutyTimer?.cancel();
     super.dispose();
   }
 }

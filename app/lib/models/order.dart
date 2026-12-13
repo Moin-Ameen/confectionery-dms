@@ -91,7 +91,8 @@ class OrderEvent {
 }
 
 /// Invoice numbers 1001+ are the separate invoice series (INV-1001); older ones were the order no.
-String invoiceLabelOf(int n) => n <= 0 ? '-' : (n >= 1000 ? 'INV-$n' : '#$n');
+/// INV-0001 style (4 digits; bigger numbers just grow: INV-12345).
+String invoiceLabelOf(int n) => n <= 0 ? '-' : 'INV-${n.toString().padLeft(4, '0')}';
 
 class SaleOrder implements BaseModel {
   @override
@@ -113,6 +114,8 @@ class SaleOrder implements BaseModel {
   double? lng;
   bool creditHold; // exceeded credit limit, needs admin override
   bool counter; // counter sale / POS (walk-in or shop at the counter)
+  String vanTripId; // spot sale from a van (Van Sale module) – '' otherwise
+  bool vanCash; // van sale paid in cash (money with the salesman till closing); false = bank
   double paidNow; // paid at the counter (cash / bank) – reduces the bill's pending
   String customerName; // walk-in customer name (counter sale)
   String customerPhone;
@@ -146,6 +149,8 @@ class SaleOrder implements BaseModel {
     this.lng,
     this.creditHold = false,
     this.counter = false,
+    this.vanTripId = '',
+    this.vanCash = false,
     this.paidNow = 0,
     this.customerName = '',
     this.customerPhone = '',
@@ -196,6 +201,8 @@ class SaleOrder implements BaseModel {
         'lng': lng,
         'creditHold': creditHold,
         'counter': counter,
+        'vanTripId': vanTripId,
+        'vanCash': vanCash,
         'paidNow': paidNow,
         'customerName': customerName,
         'customerPhone': customerPhone,
@@ -230,6 +237,8 @@ class SaleOrder implements BaseModel {
         lng: m['lng'] == null ? null : toD(m['lng']),
         creditHold: m['creditHold'] == true,
         counter: m['counter'] == true,
+        vanTripId: toS(m['vanTripId']),
+        vanCash: m['vanCash'] == true,
         paidNow: toD(m['paidNow']),
         customerName: toS(m['customerName']),
         customerPhone: toS(m['customerPhone']),

@@ -13,6 +13,7 @@ import '../../models/shop.dart';
 import '../../models/user.dart';
 import '../shell/shell_page.dart';
 import '../widgets/common.dart';
+import '../widgets/product_filter.dart';
 import '../widgets/product_image.dart';
 import 'credit_history_sheet.dart';
 
@@ -33,6 +34,10 @@ class _BookOrderViewState extends State<BookOrderView> {
   final Map<String, int> _cart = {}; // productId -> pieces
   final Map<String, double> _rates = {}; // productId -> adjusted rate (only when changed)
   String _q = '';
+  ProductFilter _filter = ProductFilter();
+  String? _pm; // WS / Retail switch on this screen (null = admin rule)
+
+  double _base(OrderController oc, Product p) => oc.channelPrice(p, channel: 'booking', shopId: _shopId, override: _pm);
   _Unit _unit = _Unit.box;
   final _notes = TextEditingController();
   bool _saving = false;
@@ -56,7 +61,7 @@ class _BookOrderViewState extends State<BookOrderView> {
     final out = <OrderItem>[];
     _cart.forEach((pid, q) {
       final p = inv.product(pid);
-      if (p != null && q > 0) out.add(oc.buildItem(p, q, rate: _rates[pid], base: oc.basePrice(p, shopId: _shopId)));
+      if (p != null && q > 0) out.add(oc.buildItem(p, q, rate: _rates[pid], base: _base(oc, p)));
     });
     return out;
   }
@@ -173,7 +178,7 @@ class _BookOrderViewState extends State<BookOrderView> {
     if (v <= 0 || !oc.stockRuleOn) return v;
     final avail = oc.bookableStock(exceptOrderId: widget.editOrder?.id)[p.id] ?? 0;
     int pieces(int q) {
-      final i = oc.buildItem(p, q, base: oc.basePrice(p, shopId: _shopId));
+      final i = oc.buildItem(p, q, base: _base(oc, p));
       return i.qty + i.freeQty;
     }
 
@@ -350,12 +355,11 @@ class _BookOrderViewState extends State<BookOrderView> {
     final total = items.fold(0.0, (s, i) => s + i.amount);
     final cc = shop == null ? null : shops.creditCheck(shop.id, total);
     final all = inv.myProducts;
-    final products = all
-        .where((p) => _q.isEmpty || p.name.toLowerCase().contains(_q) || p.category.toLowerCase().contains(_q))
-        .toList()
-      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final pieces = items.fold(0, (s, i) => s + i.qty + i.freeQty);
     final avail = oc.bookableStock(exceptOrderId: widget.editOrder?.id);
+    int stockOf(Product p) => oc.stockRuleOn ? (avail[p.id] ?? 0) : inv.warehouseQty(p.id);
+    final products = _filter.apply(context, all, q: _q, stockOf: stockOf, priceOf: (p) => _base(oc, p));
+    final retailNow = oc.useRetail(channel: 'booking', shopId: _shopId, override: _pm);
 
     return ShellPage(
       title: widget.editOrder != null ? 'Edit Order #${widget.editOrder!.no}' : 'Book Order',
@@ -424,7 +428,9 @@ class _BookOrderViewState extends State<BookOrderView> {
             const SizedBox(height: 8),
             Row(children: [
               Expanded(child: SearchField(hint: 'Search product', onChanged: (v) => setState(() => _q = v.toLowerCase()))),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
+              FilterButton(filter: _filter, onChanged: (f) => setState(() => _filter = f)),
+              const SizedBox(width: 6),
               SegmentedButton<_Unit>(
                 showSelectedIcon: false,
                 style: const ButtonStyle(visualDensity: VisualDensity.compact),
@@ -437,6 +443,16 @@ class _BookOrderViewState extends State<BookOrderView> {
                 onSelectionChanged: (s) => setState(() => _unit = s.first),
               ),
             ]),
+            if (oc.canSwitchPrice || _filter.activeCount > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(children: [
+                  if (oc.canSwitchPrice)
+                    PriceModeSwitch(value: retailNow ? 'rt' : 'ws', onChanged: (v) => setState(() => _pm = v)),
+                  const SizedBox(width: 8),
+                  Expanded(child: FilterChipsRow(filter: _filter, onChanged: (f) => setState(() => _filter = f))),
+                ]),
+              ),
             const SizedBox(height: 6),
           ]),
         ),
@@ -458,14 +474,14 @@ class _BookOrderViewState extends State<BookOrderView> {
                     final q = _cart[p.id] ?? 0;
                     return _BookCard(
                       product: p,
-                      stock: oc.stockRuleOn ? (avail[p.id] ?? 0) : inv.warehouseQty(p.id),
+                      stock: stockOf(p),
                       stockLabel: oc.stockRuleOn ? 'Avail' : 'Stock',
                       qty: q,
                       step: _step(p),
-                      rate: _rates[p.id] ?? oc.basePrice(p, shopId: _shopId),
-                      priceLabel: oc.isRetailShop(_shopId) && p.rp > 0 ? 'Retail' : 'WS',
+                      rate: _rates[p.id] ?? _base(oc, p),
+                      priceLabel: retailNow && p.rp > 0 ? 'Retail' : 'WS',
                       rateChanged: _rates.containsKey(p.id),
-                      amount: q > 0 ? oc.buildItem(p, q, rate: _rates[p.id], base: oc.basePrice(p, shopId: _shopId)).amount : 0,
+                      amount: q > 0 ? oc.buildItem(p, q, rate: _rates[p.id], base: _base(oc, p)).amount : 0,
                       schemeText: _schemeText(p, shops),
                       onQty: (v) => _setQty(p, v),
                       onRate: () => _editRate(p, oc),
@@ -538,7 +554,7 @@ class _BookOrderViewState extends State<BookOrderView> {
 
 
   Future<void> _editRate(Product p, OrderController oc) async {
-    final base = oc.basePrice(p, shopId: _shopId);
+    final base = _base(oc, p);
     final min = oc.minRate(p, base: base);
     final max = oc.maxRate(p, base: base);
     final current = _rates[p.id] ?? base;

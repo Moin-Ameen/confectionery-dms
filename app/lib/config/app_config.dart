@@ -12,10 +12,11 @@ class AppConfig {
   static const String defaultApiToken = 'VdyvbE09iY52eRpIc5A802uUHcY4ZeYRC/w8MYowpu0=';
 
   /// GPS ping interval while a booker / salesman is on duty.
-  static const Duration gpsInterval = Duration(minutes: 2);
+  static const Duration gpsInterval = Duration(minutes: 1);
 
   /// Auto sync interval when online.
-  static const Duration syncInterval = Duration(minutes: 5);
+  static const Duration syncInterval = Duration(minutes: 5); // in background
+  static const Duration fastSyncInterval = Duration(seconds: 30); // while the app is open
 
   /// Days before expiry to raise a near-expiry alert.
   static const int nearExpiryDays = 30;

@@ -187,17 +187,29 @@ class ReportController extends BaseController {
 
   SalesmanDay salesmanDay(AppUser s, DateTime day) {
     final inv = orders.invoicesOn(day, salesmanId: s.id);
-    final slip = recovery.slipFor(s.id, day);
-    final sum = slip == null ? null : recovery.summary(slip);
+    final slips = recovery.slipsFor(s.id, day);
+    var cash = 0.0, shortEx = 0.0;
+    for (final sl in slips) {
+      final sum = recovery.summary(sl);
+      cash += sum.cash;
+      if (sl.status != SlipStatus.open) shortEx += sum.shortExcess;
+    }
+    final status = slips.isEmpty
+        ? '-'
+        : slips.any((x) => x.status == SlipStatus.open)
+            ? SlipStatus.open
+            : slips.any((x) => x.status == SlipStatus.submitted)
+                ? SlipStatus.submitted
+                : SlipStatus.approved;
     return SalesmanDay(
       s,
       inv.length,
       inv.fold(0.0, (a, o) => a + o.net),
       recovery.recoveredOn(day, salesmanId: s.id),
       returns.totalOn(day, userId: s.id),
-      sum?.cash ?? 0,
-      (sum == null || slip!.status == SlipStatus.open) ? 0 : sum.shortExcess,
-      slip?.status ?? '-',
+      cash,
+      shortEx,
+      status,
     );
   }
 

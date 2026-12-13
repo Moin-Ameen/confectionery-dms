@@ -37,7 +37,7 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
   }
 
   final headers = <String>[
-    'Item',
+    'Description',
     'Qty',
     if (s.showFreeCol) 'Free',
     if (detail) ...['Price', 'Discount', 'Final rate'] else ...[
@@ -65,10 +65,38 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
           ? '${inv.product(i.productId)?.packLabel(i.qty) ?? i.qty} x ${num2(finalRate(i))} (price ${num2(i.listRate)} ${discCell(i)})'
           : ''
   ];
+  // totals row: qty in ctn / box / pcs summed product by product, free pieces, amount
+  var tCtn = 0, tBox = 0, tPcs = 0, tFree = 0;
+  for (final i in o.items) {
+    final p = inv.product(i.productId);
+    var q = i.qty;
+    if (p != null && p.piecesPerCarton > 0) {
+      tCtn += q ~/ p.piecesPerCarton;
+      q %= p.piecesPerCarton;
+    }
+    if (p != null && p.piecesPerBox > 0) {
+      tBox += q ~/ p.piecesPerBox;
+      q %= p.piecesPerBox;
+    }
+    tPcs += q;
+    tFree += i.freeQty;
+  }
+  final qtyTotal = [if (tCtn > 0) '$tCtn ctn', if (tBox > 0) '$tBox box', if (tPcs > 0 || (tCtn == 0 && tBox == 0)) '$tPcs pcs'].join(' ');
+  final itemsCount = o.items.length;
+  final footerRow = <String>[
+    'Total ($itemsCount items)',
+    qtyTotal,
+    if (s.showFreeCol) '$tFree',
+    if (detail) ...['', '', ''] else ...[
+      if (s.showRateCol) '',
+      if (s.showDiscCol) '',
+    ],
+    num0(o.items.fold(0.0, (t, i) => t + i.amount)),
+  ];
+
   final atTp = o.items.fold(0.0, (t, i) => t + i.qty * i.listRate);
   final rateDisc = o.items.fold(0.0, (t, i) => t + (i.listRate > i.rate ? i.qty * (i.listRate - i.rate) : 0));
   final rateUp = o.items.fold(0.0, (t, i) => t + (i.rate > i.listRate ? i.qty * (i.rate - i.listRate) : 0));
-  final saved = rateDisc + o.itemDiscount + o.extraDiscount;
 
   final balance = isInvoice ? shops.outstanding(o.shopId) : 0.0;
   return PrintDoc(
@@ -79,6 +107,9 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
     qrData: isInvoice ? invoiceQrData(o, shopName) : '',
     rowImageIds: [for (final i in o.items) inv.product(i.productId)?.imageId ?? ''],
     rowNotes: rowNotes,
+    serial: true,
+    footerRow: footerRow,
+    summaryLine: '$itemsCount items · Qty $qtyTotal${tFree > 0 ? ' · Free $tFree pcs' : ''}',
     partyLines: [
       if (o.customerName.isNotEmpty) o.customerName,
       if (o.customerPhone.isNotEmpty) 'Phone: ${o.customerPhone}',
@@ -104,7 +135,6 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
       if (o.itemDiscount > 0) MapEntry('Scheme discount', detail ? '- ${money(o.itemDiscount)}' : money(o.itemDiscount)),
       if (o.extraDiscount > 0) MapEntry('Extra discount', detail ? '- ${money(o.extraDiscount)}' : money(o.extraDiscount)),
       MapEntry('Net amount', money(o.net)),
-      if (detail && saved > 0.5) MapEntry('You saved', money(saved)),
       if (o.counter && o.paidNow > 0) MapEntry('Paid', money(o.paidNow)),
       if (o.counter && o.net - o.paidNow > 0.5) MapEntry('Udhaar (credit)', money(o.net - o.paidNow)),
       if (isInvoice && s.showPrevBalance && o.shopId != 'walk-in') MapEntry('Previous balance', money(balance - (o.net - o.paidNow))),

@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../../app.dart';
 import '../../config/app_config.dart';
 import '../../controllers/auth_controller.dart';
+import '../../controllers/cleanup_controller.dart';
+import '../../controllers/order_controller.dart';
 import '../../controllers/demo_seeder.dart';
 import '../../controllers/inventory_controller.dart';
 import '../../controllers/shop_controller.dart';
@@ -16,6 +18,7 @@ import '../../controllers/permissions.dart';
 import '../../services/invoice_settings_store.dart';
 import '../shell/home_shell.dart';
 import '../widgets/common.dart';
+import 'duty_schedule_view.dart';
 import '../widgets/update_sheet.dart';
 import '../../controllers/update_controller.dart';
 
@@ -34,6 +37,44 @@ class _SettingsViewState extends State<SettingsView> {
   late final _footer = TextEditingController(text: s.invoiceFooter);
   late final _url = TextEditingController(text: s.apiBaseUrl);
   late final _token = TextEditingController(text: s.apiToken);
+
+  Future<void> _renumber(BuildContext context) async {
+    final ok = await confirmDialog(
+      context,
+      'Renumber all invoices?',
+      'Every current invoice gets a new number INV-0001, INV-0002 … in date order. '
+          'Old printed bills will show old numbers. A server backup is taken first. Internet is needed.',
+      ok: 'Continue',
+      color: AppColors.red,
+    );
+    if (!ok || !context.mounted) return;
+    final ctrl = TextEditingController();
+    final pass = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Owner password'),
+        content: TextField(
+          controller: ctrl,
+          obscureText: true,
+          autofocus: true,
+          decoration: const InputDecoration(prefixIcon: Icon(Icons.lock_rounded)),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('OK')),
+        ],
+      ),
+    );
+    if (pass == null || pass.isEmpty || !context.mounted) return;
+    final word = await promptText(context, 'Type RENUMBER to confirm', required: true);
+    if (word?.trim() != 'RENUMBER' || !context.mounted) {
+      if (context.mounted) showSnack(context, 'Cancelled – RENUMBER was not typed', error: true);
+      return;
+    }
+    showSnack(context, 'Renumbering… please wait');
+    final err = await context.read<CleanupController>().renumberInvoices(password: pass);
+    if (context.mounted) handleResult(context, err, success: 'Invoices renumbered – now INV-0001 onwards');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -185,6 +226,54 @@ class _SettingsViewState extends State<SettingsView> {
                       final d = int.tryParse(v?.trim() ?? '');
                       if (d != null && d > 0) await shops.setRule('ruleReturnDays', d);
                     },
+                  ),
+                const Divider(height: 1),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 12, 16, 2),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('Which price is used', style: TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                for (final ch in const [('booking', 'Order booking', Icons.edit_note_rounded), ('counter', 'Counter sale', Icons.point_of_sale_rounded), ('van', 'Van sale', Icons.local_shipping_rounded)])
+                  ListTile(
+                    dense: true,
+                    leading: Icon(ch.$3),
+                    title: Text(ch.$2),
+                    trailing: DropdownButton<String>(
+                      value: context.read<OrderController>().priceRule(ch.$1),
+                      underline: const SizedBox(),
+                      items: const [
+                        DropdownMenuItem(value: 'shop', child: Text("Shop's type")),
+                        DropdownMenuItem(value: 'ws', child: Text('Wholesale')),
+                        DropdownMenuItem(value: 'rt', child: Text('Retail')),
+                      ],
+                      onChanged: (v) => shops.setRule('price_${ch.$1}', v ?? 'shop'),
+                    ),
+                  ),
+                SwitchListTile(
+                  value: (shops.generalRule('priceSwitch') == true),
+                  onChanged: (v) => shops.setRule('priceSwitch', v),
+                  title: const Text('Staff can switch WS / Retail'),
+                  subtitle: const Text("\"Shop's type\" = retail shops & walk-in get retail, others wholesale. Owner / manager can always switch.",
+                      style: TextStyle(fontSize: 12)),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.schedule_rounded),
+                  title: const Text('Duty timings'),
+                  subtitle: const Text('Auto duty on / off for bookers & van salesmen', style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DutyScheduleView())),
+                ),
+                if (isOwner)
+                  ListTile(
+                    leading: const Icon(Icons.format_list_numbered_rounded, color: AppColors.red),
+                    title: const Text('Renumber invoices (INV-0001…)'),
+                    subtitle: const Text('Owner only · all current invoices get new numbers from 0001 in date order',
+                        style: TextStyle(fontSize: 12)),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => _renumber(context),
                   ),
                 const Divider(height: 1),
                 ListTile(

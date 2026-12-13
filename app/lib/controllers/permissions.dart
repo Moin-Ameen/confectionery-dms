@@ -20,6 +20,7 @@ class Scr {
   static const previousBills = 'previousBills';
   // Dispatch
   static const counterSale = 'counterSale';
+  static const vanSale = 'vanSale';
   static const orders = 'orders';
   static const invoices = 'invoices';
   static const loadSheets = 'loadSheets';
@@ -59,7 +60,7 @@ class Scr {
 
   static const all = [
     dashboard, products, companies, purchases, stock, vanStock, adjust, alerts,
-    routes, shops, creditLimits, previousBills, booking, schemes, counterSale, orders, invoices, loadSheets, delivery, returns,
+    routes, shops, creditLimits, previousBills, booking, schemes, counterSale, vanSale, orders, invoices, loadSheets, delivery, returns,
     recovery, slips, outstanding, chartAccounts, vouchers, ledgers, cashbook, expenses, finReports,
     salesmanReport, performance, commission, liveMap, routeHistory, gpsAlerts, users, activityLog, invoiceDesign, backup, dataCleanup, settings, bookerCredit, bookerReport, supplierPayable, intelligence,
   ];
@@ -80,6 +81,7 @@ class Scr {
     creditLimits: 'Credit Limits',
     previousBills: 'Previous Bills',
     counterSale: 'Counter Sale / POS',
+    vanSale: 'Van Sale',
     orders: 'Orders & Approval',
     invoices: 'Invoices',
     loadSheets: 'Load Sheets',
@@ -98,7 +100,7 @@ class Scr {
     performance: 'Performance',
     commission: 'Commission',
     liveMap: 'Live Location',
-    routeHistory: 'Route History',
+    routeHistory: 'Booker Activity',
     gpsAlerts: 'GPS Alerts',
     users: 'Users & Roles',
     activityLog: 'Activity Log',
@@ -167,6 +169,7 @@ Set<String> defaultPermissions(UserRole role) {
       return _grant({
         Scr.dashboard: _v,
         Scr.counterSale: _va,
+        Scr.vanSale: _vap, // approve van closing (cash count)
         Scr.slips: _vap,
         Scr.invoices: _v,
         Scr.cashbook: _va,
@@ -190,6 +193,7 @@ Set<String> defaultPermissions(UserRole role) {
         Scr.orders: _v,
         Scr.invoices: _v,
         Scr.loadSheets: _vae,
+        Scr.vanSale: _vae, // load / unload vans
         Scr.returns: _vap,
         Scr.settings: _v,
       });
@@ -206,6 +210,19 @@ Set<String> defaultPermissions(UserRole role) {
         Scr.schemes: _v,
         Scr.outstanding: _v,
         Scr.recovery: _va, // own bills only
+        Scr.settings: _v,
+      });
+    case UserRole.vanSalesman:
+      return _grant({
+        Scr.dashboard: _v,
+        Scr.vanSale: _vae, // own van only
+        Scr.shops: _va,
+        Scr.invoices: _v,
+        Scr.recovery: _va,
+        Scr.outstanding: _v,
+        Scr.returns: _va,
+        Scr.schemes: _v,
+        Scr.products: _v,
         Scr.settings: _v,
       });
     case UserRole.salesman:

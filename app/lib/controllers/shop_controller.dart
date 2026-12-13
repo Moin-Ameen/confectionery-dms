@@ -174,6 +174,8 @@ class ShopController extends BaseController {
   bool get ruleReturnLimit => _general['ruleReturnLimit'] != false;
   int get ruleReturnDays => toI(_general['ruleReturnDays']) > 0 ? toI(_general['ruleReturnDays']) : 90;
 
+  Object? generalRule(String key) => _general[key];
+
   Future<void> setRule(String key, Object value) async {
     final m = Map<String, dynamic>.from(db.get(Col.appSettings, 'general') ?? {'id': 'general'});
     m['id'] = 'general';

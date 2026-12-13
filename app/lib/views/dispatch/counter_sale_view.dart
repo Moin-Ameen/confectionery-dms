@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../config/app_config.dart';
 import '../../controllers/accounts_controller.dart';
 import '../../controllers/auth_controller.dart';
+import '../../controllers/base_controller.dart';
 import '../../controllers/inventory_controller.dart';
 import '../../controllers/order_controller.dart';
 import '../../controllers/shop_controller.dart';
@@ -16,13 +17,16 @@ import '../../controllers/permissions.dart';
 import '../../services/image_service.dart';
 import '../shell/shell_page.dart';
 import '../widgets/common.dart';
+import '../widgets/product_filter.dart';
 import '../widgets/product_image.dart';
 import 'order_docs.dart';
 
 /// Counter Sale / POS: walk-in (cash) or shop (cash / credit / partial).
 /// One tap makes the invoice, takes stock out of the warehouse and posts cash + khata.
 class CounterSaleView extends StatefulWidget {
-  const CounterSaleView({super.key});
+  /// Set = Van Sale: sell from this van trip's stock (cash stays with the salesman till closing).
+  final String vanTripId;
+  const CounterSaleView({super.key, this.vanTripId = ''});
 
   @override
   State<CounterSaleView> createState() => _CounterSaleViewState();
@@ -44,10 +48,21 @@ class _CounterSaleViewState extends State<CounterSaleView> {
   bool _walkIn = true;
   Shop? _shop;
   String _q = '';
-  String? _cat;
+  ProductFilter _filter = ProductFilter();
+  String? _pm; // WS / Retail switch (null = admin rule)
   bool _busy = false;
 
-  double _defaultRate(Product p) => context.read<OrderController>().basePrice(p, shopId: _shop?.id, walkIn: _walkIn);
+  bool get _van => widget.vanTripId.isNotEmpty;
+  String get _channel => _van ? 'van' : 'counter';
+
+  /// Stock this screen sells from: the van, or the warehouse.
+  int _stockOf(Product p) {
+    final inv = context.read<InventoryController>();
+    return _van ? inv.qty(p.id, StockLoc.van(Session.userId)) : inv.warehouseQty(p.id);
+  }
+
+  double _defaultRate(Product p) =>
+      context.read<OrderController>().channelPrice(p, channel: _channel, shopId: _shop?.id, walkIn: _walkIn, override: _pm);
 
   List<OrderItem> _items(OrderController oc) => [
         for (final l in _cart)
@@ -62,9 +77,9 @@ class _CounterSaleViewState extends State<CounterSaleView> {
   }
 
   void _setQty(Product p, int v) {
-    final stock = context.read<InventoryController>().warehouseQty(p.id);
+    final stock = _stockOf(p);
     if (v > stock) {
-      showSnack(context, '${p.name}: only ${p.packLabel(stock)} in warehouse', error: true);
+      showSnack(context, '${p.name}: only ${p.packLabel(stock)} in ${_van ? 'your van' : 'warehouse'}', error: true);
       v = stock;
     }
     setState(() {
@@ -323,16 +338,9 @@ class _CounterSaleViewState extends State<CounterSaleView> {
     final total = items.fold(0.0, (s, i) => s + i.amount);
     final pieces = _cart.fold(0, (s, l) => s + l.qty);
     final all = inv.myProducts;
-    final cats = <String>{for (final p in all) if (p.category.trim().isNotEmpty) p.category.trim()}.toList()..sort();
-    final results = all
-        .where((p) =>
-            (_cat == null || p.category.trim() == _cat) &&
-            (_q.isEmpty || p.name.toLowerCase().contains(_q) || p.category.toLowerCase().contains(_q)))
-        .toList()
-      ..sort((a, b) {
-        final sa = inv.warehouseQty(a.id) > 0 ? 0 : 1, sb = inv.warehouseQty(b.id) > 0 ? 0 : 1;
-        return sa != sb ? sa - sb : a.name.toLowerCase().compareTo(b.name.toLowerCase());
-      });
+    final results = _filter.apply(context, _van ? all.where((p) => _stockOf(p) > 0).toList() : all,
+        q: _q, stockOf: _stockOf, priceOf: _defaultRate);
+    final retailNow = oc.useRetail(channel: _channel, shopId: _shop?.id, walkIn: _walkIn, override: _pm);
 
     final customer = _walkIn
         ? (_name.text.trim().isEmpty ? 'Walk-in customer' : _name.text.trim())
@@ -342,9 +350,10 @@ class _CounterSaleViewState extends State<CounterSaleView> {
         : 'Khata ${money(shops.outstanding(_shop!.id))}${_shop!.creditLimit > 0 ? ' · limit ${money(_shop!.creditLimit)}' : ''}';
 
     return ShellPage(
-      title: 'Counter Sale',
+      title: _van ? 'Van Sale' : 'Counter Sale',
       actions: [
-        IconButton(
+        if (!_van)
+          IconButton(
           tooltip: 'Counter sales history',
           icon: const Icon(Icons.history_rounded),
           onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CounterSalesHistoryView())),
@@ -383,37 +392,41 @@ class _CounterSaleViewState extends State<CounterSaleView> {
               ),
             ),
             const SizedBox(height: 8),
-            TextField(
-              controller: _search,
-              onChanged: (v) => setState(() => _q = v.trim().toLowerCase()),
-              decoration: InputDecoration(
-                isDense: true,
-                prefixIcon: const Icon(Icons.search_rounded),
-                hintText: 'Search product',
-                suffixIcon: _q.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: const Icon(Icons.close_rounded),
-                        onPressed: () => setState(() {
-                          _search.clear();
-                          _q = '';
-                        }),
-                      ),
-              ),
-            ),
-            if (cats.length > 1)
-              SizedBox(
-                height: 46,
-                child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.only(top: 6), children: [
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(label: Text('All (${all.length})'), selected: _cat == null, onSelected: (_) => setState(() => _cat = null)),
+            Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: _search,
+                  onChanged: (v) => setState(() => _q = v.trim().toLowerCase()),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    hintText: 'Search product',
+                    suffixIcon: _q.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () => setState(() {
+                              _search.clear();
+                              _q = '';
+                            }),
+                          ),
                   ),
-                  for (final c in cats)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: ChoiceChip(label: Text(c), selected: _cat == c, onSelected: (_) => setState(() => _cat = c)),
+                ),
+              ),
+              const SizedBox(width: 6),
+              FilterButton(filter: _filter, onChanged: (f) => setState(() => _filter = f)),
+            ]),
+            if (oc.canSwitchPrice || _filter.activeCount > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(children: [
+                  if (oc.canSwitchPrice)
+                    PriceModeSwitch(
+                      value: retailNow ? 'rt' : 'ws',
+                      onChanged: (v) => setState(() => _pm = v),
                     ),
+                  const SizedBox(width: 8),
+                  Expanded(child: FilterChipsRow(filter: _filter, onChanged: (f) => setState(() => _filter = f))),
                 ]),
               ),
             const SizedBox(height: 6),
@@ -438,7 +451,7 @@ class _CounterSaleViewState extends State<CounterSaleView> {
                         final p = results[i];
                         return _ProductCard(
                           product: p,
-                          stock: inv.warehouseQty(p.id),
+                          stock: _stockOf(p),
                           qty: _qtyOf(p),
                           rate: _cart.where((l) => l.p.id == p.id).map((l) => l.rate).firstOrNull ?? _defaultRate(p),
                           onAdd: () => _add(p),
@@ -504,11 +517,12 @@ class _CounterSaleViewState extends State<CounterSaleView> {
       return;
     }
     final acc = context.read<AccountsController>();
-    final accounts = acc.cashBankAccounts;
+    // van: cash stays with the salesman (''), or straight to a bank account
+    final accounts = _van ? acc.cashBankAccounts.where((a) => a.isBank).toList() : acc.cashBankAccounts;
     final disc = TextEditingController();
     final paidC = TextEditingController(text: total.toStringAsFixed(0));
     var mode = 'cash'; // cash | credit | partial
-    var accountId = accounts.isEmpty ? '' : accounts.firstWhere((a) => a.isCash, orElse: () => accounts.first).id;
+    var accountId = _van ? '' : (accounts.isEmpty ? '' : accounts.firstWhere((a) => a.isCash, orElse: () => accounts.first).id);
 
     final go = await showModalBottomSheet<bool>(
       context: context,
@@ -540,7 +554,18 @@ class _CounterSaleViewState extends State<CounterSaleView> {
                 const Gap(10),
               ],
               if (mode == 'partial') NumField(paidC, 'Amount received now', onChanged: (_) => set(() {})),
-              if (mode != 'credit' && accounts.length > 1) ...[
+              if (mode != 'credit' && _van) ...[
+                const Gap(10),
+                DropdownButtonFormField<String>(
+                  initialValue: accountId,
+                  decoration: const InputDecoration(labelText: 'Received in'),
+                  items: [
+                    const DropdownMenuItem(value: '', child: Text('Cash (with me – give at closing)')),
+                    for (final a in accounts) DropdownMenuItem(value: a.id, child: Text('Bank: ${a.name}')),
+                  ],
+                  onChanged: (v) => set(() => accountId = v ?? ''),
+                ),
+              ] else if (mode != 'credit' && accounts.length > 1) ...[
                 const Gap(10),
                 DropdownButtonFormField<String>(
                   initialValue: accountId,
@@ -588,6 +613,7 @@ class _CounterSaleViewState extends State<CounterSaleView> {
       payAccountId: accountId,
       extraDiscount: disc,
       override: override,
+      vanTripId: widget.vanTripId,
     );
     if (!mounted) return;
     setState(() => _busy = false);

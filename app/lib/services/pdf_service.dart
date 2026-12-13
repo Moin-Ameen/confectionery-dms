@@ -26,6 +26,12 @@ class PrintDoc {
   final List<String> rowImageIds; // product photo per row ('' = none)
   /// Short line per row for narrow receipts, e.g. "2 box x 200 (TP 220 -20)" ('' = use the columns).
   final List<String> rowNotes;
+  /// Adds a "#" (Sr. no.) column in front of the rows.
+  final bool serial;
+  /// Bold totals row under the table (same columns as [headers]); null = none.
+  final List<String>? footerRow;
+  /// One line for narrow receipts, e.g. "3 items · Qty 2 ctn 5 box".
+  final String summaryLine;
 
   PrintDoc({
     required this.title,
@@ -40,6 +46,9 @@ class PrintDoc {
     this.qrData = '',
     this.rowImageIds = const [],
     this.rowNotes = const [],
+    this.serial = false,
+    this.footerRow,
+    this.summaryLine = '',
   }) : date = date ?? DateTime.now();
 }
 
@@ -113,14 +122,14 @@ class PdfService {
     if (format.height == double.infinity) {
       doc.addPage(pw.Page(
         pageFormat: format.copyWith(marginLeft: 6, marginRight: 6, marginTop: 8, marginBottom: 8),
-        build: (_) => _roll(d, s, logo, qr(format.width < 170 ? 70 : 90)),
+        build: (_) => _roll(d, s, logo, qr(format.width < 170 ? 95 : 120)),
       ));
     } else {
       final small = format == PdfPageFormat.a5;
       doc.addPage(pw.MultiPage(
         pageFormat: format,
         margin: pw.EdgeInsets.all(small ? 18 : 28),
-        header: (ctx) => ctx.pageNumber == 1 ? _header(d, s, logo, qr(small ? 52 : 60)) : pw.SizedBox(),
+        header: (ctx) => ctx.pageNumber == 1 ? _header(d, s, logo, qr(small ? 90 : 110)) : pw.SizedBox(),
         footer: (ctx) => _footer(s, ctx),
         build: (ctx) => _body(d, s, photos, withPhotos),
       ));
@@ -220,7 +229,9 @@ class PdfService {
     final headBg = minimal ? PdfColors.white : (s.template == 'modern' ? PdfColors.grey800 : color);
     final headTxt = minimal ? PdfColors.black : PdfColors.white;
 
-    final headers = [if (withPhotos) '', ...d.headers];
+    final sr = d.serial;
+    final headers = [if (withPhotos) '', if (sr) '#', ...d.headers];
+    final firstText = (withPhotos ? 1 : 0) + (sr ? 1 : 0); // index of the description column
     final cellStyle = pw.TextStyle(fontSize: _f(s, 8.5));
     final table = pw.Table(
       border: minimal
@@ -231,7 +242,8 @@ class PdfService {
           : null,
       columnWidths: {
         if (withPhotos) 0: const pw.FixedColumnWidth(30),
-        (withPhotos ? 1 : 0): const pw.FlexColumnWidth(3),
+        if (sr) (withPhotos ? 1 : 0): const pw.FixedColumnWidth(22),
+        firstText: const pw.FlexColumnWidth(3),
       },
       children: [
         pw.TableRow(
@@ -256,11 +268,34 @@ class PdfService {
                       ? pw.Image(photos[r]!, width: 26, height: 26, fit: pw.BoxFit.cover)
                       : pw.SizedBox(width: 26, height: 26),
                 ),
+              if (sr)
+                pw.Padding(
+                  padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                  child: pw.Text('${r + 1}', style: cellStyle),
+                ),
               for (var c = 0; c < d.rows[r].length; c++)
                 pw.Padding(
                   padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4),
                   child: pw.Text(d.rows[r][c],
                       style: cellStyle, textAlign: c == 0 ? pw.TextAlign.left : pw.TextAlign.right),
+                ),
+            ],
+          ),
+        if (d.footerRow != null)
+          pw.TableRow(
+            decoration: pw.BoxDecoration(
+              color: minimal ? null : _tint(color, 0.14),
+              border: const pw.Border(top: pw.BorderSide(color: PdfColors.grey700, width: 0.8)),
+            ),
+            children: [
+              if (withPhotos) pw.SizedBox(),
+              if (sr) pw.SizedBox(),
+              for (var c = 0; c < d.footerRow!.length; c++)
+                pw.Padding(
+                  padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 5),
+                  child: pw.Text(d.footerRow![c],
+                      style: pw.TextStyle(fontSize: _f(s, 8.5), fontWeight: pw.FontWeight.bold),
+                      textAlign: c == 0 ? pw.TextAlign.left : pw.TextAlign.right),
                 ),
             ],
           ),
@@ -381,7 +416,7 @@ class PdfService {
       for (final p in d.partyLines) pw.Text(p, style: pw.TextStyle(fontSize: f(8))),
       if (d.partyLines.isNotEmpty) line(),
       for (var ri = 0; ri < d.rows.length; ri++) ...[
-        pw.Text(d.rows[ri].first, style: pw.TextStyle(fontSize: f(8.5), fontWeight: pw.FontWeight.bold)),
+        pw.Text('${d.serial ? '${ri + 1}. ' : ''}${d.rows[ri].first}', style: pw.TextStyle(fontSize: f(8.5), fontWeight: pw.FontWeight.bold)),
         if (d.rows[ri].length > 1)
           pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
             pw.Expanded(
@@ -394,6 +429,10 @@ class PdfService {
             pw.Text(d.rows[ri].last, style: pw.TextStyle(fontSize: f(8.5))),
           ]),
         pw.SizedBox(height: 2),
+      ],
+      if (d.summaryLine.isNotEmpty) ...[
+        line(),
+        pw.Text(d.summaryLine, style: pw.TextStyle(fontSize: f(8), fontWeight: pw.FontWeight.bold)),
       ],
       line(),
       for (final t in d.totals)

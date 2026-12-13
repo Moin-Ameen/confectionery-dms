@@ -32,7 +32,9 @@ class _RecoveryViewState extends State<RecoveryView> {
   }
 
   Future<void> _ensure() async {
-    final s = await context.read<RecoveryController>().todaySlip(Session.userId);
+    final rc = context.read<RecoveryController>();
+    // show today's open / latest slip; create one only when there is none yet today
+    final s = rc.slipFor(Session.userId, DateTime.now()) ?? await rc.todaySlip(Session.userId);
     if (mounted) setState(() => _slip = s);
   }
 
@@ -115,20 +117,20 @@ class _RecoveryViewState extends State<RecoveryView> {
   Widget build(BuildContext context) {
     final rc = context.watch<RecoveryController>();
     final shops = context.watch<ShopController>();
-    final slip = _slip == null ? null : rc.slip(_slip!.id);
+    // after adding to a new slip, show that one
+    final cur = rc.slipFor(Session.userId, DateTime.now());
+    final slip = cur ?? (_slip == null ? null : rc.slip(_slip!.id));
     if (slip == null) return const ShellPage(title: 'Recovery', body: Center(child: CircularProgressIndicator()));
     final sum = rc.summary(slip);
     final open = slip.status == SlipStatus.open;
 
     return ShellPage(
       title: 'Recovery Entry',
-      fab: open
-          ? FloatingActionButton.extended(
-              onPressed: () => _add(shops, rc),
-              icon: const Icon(Icons.add_card_rounded),
-              label: const Text('Add recovery'),
-            )
-          : null,
+      fab: FloatingActionButton.extended(
+        onPressed: () => _add(shops, rc),
+        icon: const Icon(Icons.add_card_rounded),
+        label: Text(open ? 'Add recovery' : 'New slip – add recovery'),
+      ),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 100), children: [
         AppCard(
           gradient: AppColors.soft(open ? AppColors.green : (slip.status == SlipStatus.submitted ? AppColors.amber : AppColors.teal)),
@@ -186,7 +188,9 @@ class _RecoveryViewState extends State<RecoveryView> {
               ),
               const Gap(6),
               Text(
-                slip.status == SlipStatus.submitted ? 'Waiting for cashier / admin approval' : 'Approved – shop khata updated',
+                slip.status == SlipStatus.submitted
+                    ? 'Waiting for cashier / admin approval · more recovery today goes on a new slip'
+                    : 'Approved – shop khata updated · more recovery today starts a new slip',
                 style: const TextStyle(color: AppColors.muted, fontSize: 12),
               ),
             ]),

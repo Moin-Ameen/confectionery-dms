@@ -152,4 +152,67 @@ async function restoreBackup(req, res, next) {
   }
 }
 
-module.exports = { stats, listBackups, runBackup, downloadBackup, restoreBackup };
+/**
+ * POST /api/admin/invoices/renumber  { username, password }
+ * Owner only. Safety backup, then every current invoice gets a new number INV-0001, 0002 … in date order;
+ * recovery entries follow; the counter continues after the last one; phones drop old number blocks.
+ */
+async function renumberInvoices(req, res, next) {
+  try {
+    const { username, password } = req.body || {};
+    const owner = await verifyOwner(username, password);
+    if (!owner) return res.status(403).json({ error: 'Owner username / password is wrong' });
+    const safety = await backup.runBackup('before-renumber');
+    if (!safety) return res.status(409).json({ error: 'A backup is running – try again in a minute' });
+
+    const db = getDb();
+    const orders = await db
+      .collection('orders')
+      .find({ deleted: { $ne: true }, 'data.invoiceNo': { $gt: 0 }, 'data.previous': { $ne: true } })
+      .toArray();
+    const when = (d) => {
+      const v = d.data.invoicedAt ?? d.data.date;
+      const t = typeof v === 'number' ? v : Date.parse(v);
+      return Number.isFinite(t) ? t : 0;
+    };
+    orders.sort((a, b) => when(a) - when(b) || (Number(a.data.invoiceNo) || 0) - (Number(b.data.invoiceNo) || 0));
+
+    const label = (n) => `INV-${String(n).padStart(4, '0')}`;
+    const map = new Map();
+    const changes = orders.map((d, i) => {
+      const n = i + 1;
+      map.set(String(d._id), n);
+      return { col: 'orders', id: String(d._id), data: { ...d.data, invoiceNo: n } };
+    });
+    const recs = await db.collection('recoveries').find({ deleted: { $ne: true } }).toArray();
+    for (const r of recs) {
+      const n = map.get(String(r.data?.orderId || ''));
+      if (n) changes.push({ col: 'recoveries', id: String(r._id), data: { ...r.data, billNo: n, billLabel: label(n) } });
+    }
+    const now = Date.now();
+    changes.push({
+      col: 'app_settings',
+      id: 'numbering',
+      data: { id: 'numbering', invoiceRenumbered: true, invoiceEpoch: now },
+    });
+    changes.push({
+      col: 'activity_logs',
+      id: `renumber-${now}`,
+      data: {
+        id: `renumber-${now}`,
+        userId: owner.data.id || String(owner._id),
+        action: 'renumbered',
+        entity: 'Invoices',
+        details: `${orders.length} invoices now INV-0001 … ${label(orders.length || 1)} (safety backup ${safety.name})`,
+        time: new Date(now).toISOString(),
+      },
+    });
+    for (let i = 0; i < changes.length; i += 2000) await applyChanges('renumber', changes.slice(i, i + 2000));
+    await db.collection('counters').updateOne({ _id: 'no:invoices' }, { $set: { value: orders.length } }, { upsert: true });
+    return res.json({ ok: true, invoices: orders.length, last: orders.length ? label(orders.length) : null });
+  } catch (e) {
+    return next(e);
+  }
+}
+
+module.exports = { stats, listBackups, runBackup, downloadBackup, restoreBackup, renumberInvoices };

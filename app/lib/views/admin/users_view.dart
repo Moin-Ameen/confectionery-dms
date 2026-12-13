@@ -21,6 +21,7 @@ const roleColors = {
   UserRole.storekeeper: AppColors.amber,
   UserRole.booker: AppColors.blue,
   UserRole.salesman: AppColors.red,
+  UserRole.vanSalesman: AppColors.teal,
 };
 
 class UsersView extends StatelessWidget {

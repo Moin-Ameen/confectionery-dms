@@ -90,7 +90,7 @@ class BtPrinterService {
     for (var ri = 0; ri < d.rows.length; ri++) {
       final r = d.rows[ri];
       if (r.isEmpty) continue;
-      line(r.first);
+      line('${d.serial ? '${ri + 1}. ' : ''}${r.first}');
       final note = ri < d.rowNotes.length ? d.rowNotes[ri] : '';
       if (note.isNotEmpty) {
         line(_pair(note, r.last));
@@ -98,6 +98,10 @@ class BtPrinterService {
         final rest = r.sublist(1).join('  ');
         line(_right(rest));
       }
+    }
+    if (d.summaryLine.isNotEmpty) {
+      line(sep);
+      line(d.summaryLine);
     }
     line(sep);
     for (final t in d.totals) {

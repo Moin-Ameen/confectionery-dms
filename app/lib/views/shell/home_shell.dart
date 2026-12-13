@@ -240,8 +240,16 @@ class _DutySwitch extends StatelessWidget {
         Icon(t.onDuty ? Icons.gps_fixed_rounded : Icons.gps_off_rounded, color: Colors.white, size: 18),
         const SizedBox(width: 8),
         Expanded(
-          child: Text(t.onDuty ? 'On duty · GPS on' : 'Off duty',
-              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+          child: Builder(builder: (_) {
+            final sched = t.shouldBeOn(Session.userId) != null;
+            final (a, b) = t.dutyTimes(Session.userId);
+            return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(t.onDuty ? 'On duty · GPS on' : 'Off duty', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+              if (sched)
+                Text('Duty time $a – $b${t.dutyLocked ? ' · set by admin' : ''}',
+                    style: const TextStyle(color: Colors.white70, fontSize: 11)),
+            ]);
+          }),
         ),
         Switch(
           value: t.onDuty,

@@ -54,20 +54,30 @@ class RecoveryController extends BaseController {
     return m == null ? null : RecoverySlip.fromMap(m);
   }
 
-  RecoverySlip? slipFor(String salesmanId, DateTime day) {
+  /// All slips of a user on a day (a day can have several: a new one opens after one is submitted).
+  List<RecoverySlip> slipsFor(String salesmanId, DateTime day) {
     final k = dayKey(day);
-    for (final s in slips) {
-      if (s.salesmanId == salesmanId && s.day == k) return s;
-    }
-    return null;
+    final l = slips.where((s) => s.salesmanId == salesmanId && s.day == k).toList();
+    l.sort((a, b) => (b.submittedAt ?? DateTime(2100)).compareTo(a.submittedAt ?? DateTime(2100)));
+    return l;
   }
 
-  /// Today's slip for the salesman (created on first use).
+  /// The slip to show: the open one of the day, otherwise the latest.
+  RecoverySlip? slipFor(String salesmanId, DateTime day) {
+    final l = slipsFor(salesmanId, day);
+    for (final s in l) {
+      if (s.status == SlipStatus.open) return s;
+    }
+    return l.isEmpty ? null : l.first;
+  }
+
+  /// Today's OPEN slip for the user – a new one is started when the last one was submitted / approved.
   Future<RecoverySlip> todaySlip(String salesmanId) async {
     final existing = slipFor(salesmanId, DateTime.now());
-    if (existing != null) return existing;
+    if (existing != null && existing.status == SlipStatus.open) return existing;
     final s = RecoverySlip(id: newId(), salesmanId: salesmanId, day: dayKey(DateTime.now()));
     await db.put(Col.slips, s.toMap());
+    changed();
     return s;
   }
 
@@ -90,7 +100,6 @@ class RecoveryController extends BaseController {
     if (amount < 0) return 'Amount cannot be negative';
     if (amount > billAmount + 0.5) return 'Amount is more than bill pending';
     final slip = await todaySlip(Session.userId);
-    if (slip.status != SlipStatus.open) return 'Today\'s slip is already submitted';
     if (linesOf(slip.id).any((r) => r.orderId == orderId && orderId.isNotEmpty)) {
       return 'Bill ${billLabel.isNotEmpty ? billLabel : invoiceLabelOf(billNo)} is already on today\'s slip';
     }

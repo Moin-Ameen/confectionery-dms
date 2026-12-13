@@ -11,5 +11,6 @@ router.get('/backups', admin.listBackups);
 router.post('/backups', admin.runBackup);
 router.get('/backups/:id', admin.downloadBackup);
 router.post('/backups/:id/restore', admin.restoreBackup);
+router.post('/invoices/renumber', admin.renumberInvoices);
 
 module.exports = router;

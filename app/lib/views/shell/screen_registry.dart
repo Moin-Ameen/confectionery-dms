@@ -20,6 +20,7 @@ import '../reports/intelligence_view.dart';
 import '../admin/data_cleanup_view.dart';
 import '../booking/book_order_view.dart';
 import '../dispatch/counter_sale_view.dart';
+import '../dispatch/van_sale_view.dart';
 import '../booking/credit_limits_view.dart';
 import '../recovery/previous_bills_view.dart';
 import '../booking/routes_view.dart';
@@ -80,6 +81,7 @@ final List<ScreenDef> screens = [
   ScreenDef(Scr.schemes, Icons.local_offer_rounded, Groups.booking, () => const SchemesView()),
   // Dispatch
   ScreenDef(Scr.counterSale, Icons.point_of_sale_rounded, Groups.dispatch, () => const CounterSaleView()),
+  ScreenDef(Scr.vanSale, Icons.local_shipping_rounded, Groups.dispatch, () => const VanSaleView()),
   ScreenDef(Scr.orders, Icons.receipt_long_rounded, Groups.dispatch, () => const OrdersView()),
   ScreenDef(Scr.invoices, Icons.request_quote_rounded, Groups.dispatch, () => const InvoicesView()),
   ScreenDef(Scr.loadSheets, Icons.local_shipping_rounded, Groups.dispatch, () => const LoadSheetsView()),
@@ -144,5 +146,7 @@ List<String> quickScreens(UserRole r) {
       return [Scr.dashboard, Scr.booking, Scr.orders, Scr.shops];
     case UserRole.salesman:
       return [Scr.dashboard, Scr.delivery, Scr.recovery, Scr.vanStock];
+    case UserRole.vanSalesman:
+      return [Scr.dashboard, Scr.vanSale, Scr.recovery, Scr.invoices];
   }
 }

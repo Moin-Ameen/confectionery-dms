@@ -56,6 +56,65 @@ class InventoryController extends BaseController {
     return null;
   }
 
+  // ---------------- Categories (master list, admin can add / rename / delete) ----------------
+  /// Saved list, or the old built-in list + any category already used by a product.
+  List<String> get categories {
+    final m = db.get(Col.appSettings, 'categories');
+    final saved = m == null ? null : (m['list'] as List?)?.map((e) => toS(e)).where((e) => e.trim().isNotEmpty).toList();
+    final set = <String>{...(saved ?? productCategories)};
+    if (saved == null) {
+      for (final p in products) {
+        if (p.category.trim().isNotEmpty) set.add(p.category.trim());
+      }
+    }
+    final l = set.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return l;
+  }
+
+  int productsInCategory(String c) => products.where((p) => p.category.trim() == c).length;
+
+  Future<void> _saveCategories(List<String> l) async {
+    await db.put(Col.appSettings, {'id': 'categories', 'list': l});
+  }
+
+  Future<String?> addCategory(String name) async {
+    final n = name.trim();
+    if (n.isEmpty) return 'Category name is required';
+    final l = categories;
+    if (l.any((c) => c.toLowerCase() == n.toLowerCase())) return '"$n" already exists';
+    await _saveCategories([...l, n]);
+    await log('created', 'Category', details: n);
+    changed();
+    return null;
+  }
+
+  /// Rename also moves every product of the old category to the new name.
+  Future<String?> renameCategory(String old, String name) async {
+    final n = name.trim();
+    if (n.isEmpty) return 'Category name is required';
+    if (n == old) return null;
+    final l = categories;
+    if (l.any((c) => c.toLowerCase() == n.toLowerCase() && c != old)) return '"$n" already exists';
+    for (final p in products.where((p) => p.category.trim() == old)) {
+      p.category = n;
+      await db.put(Col.products, p.toMap());
+    }
+    await _saveCategories([for (final c in l) c == old ? n : c]);
+    await log('edited', 'Category', details: '$old → $n');
+    changed();
+    return null;
+  }
+
+  /// Delete is allowed only when no product uses it (move them first).
+  Future<String?> deleteCategory(String c) async {
+    final used = productsInCategory(c);
+    if (used > 0) return '$used product(s) are in "$c" – move them to another category first';
+    await _saveCategories(categories.where((e) => e != c).toList());
+    await log('deleted', 'Category', details: c);
+    changed();
+    return null;
+  }
+
   // ---------------- Products ----------------
   List<Product> get products {
     if (_products != null) return _products!;
