@@ -37,7 +37,9 @@ class Product implements BaseModel {
 
   /// Per-piece prices
   double costPrice; // purchase price
-  double tp; // trade price (sale to shop)
+  double tp; // trade price (sale to shop) per piece = wsCtn / pieces in carton
+  /// Wholesale price of one CARTON as the company gives it (e.g. 155.697). tp is worked out from this.
+  double wsCtn;
   double rp; // retail price (printed)
   int lowStockPieces;
   bool active;
@@ -54,13 +56,26 @@ class Product implements BaseModel {
     this.boxesPerCarton = 1,
     this.costPrice = 0,
     this.tp = 0,
+    double? wsCtn,
     this.rp = 0,
     this.lowStockPieces = 0,
     this.active = true,
     this.imageId = '',
-  });
+  }) : wsCtn = wsCtn ?? tp * (piecesPerBox * boxesPerCarton);
 
   int get piecesPerCarton => piecesPerBox * boxesPerCarton;
+
+  /// Wholesale is entered per carton when a carton has more than one piece.
+  bool get ctnPriced => piecesPerCarton > 1;
+
+  /// Was this (list) rate the wholesale one? (closer to TP than to retail)
+  bool isWsRate(double listRate) => rp <= 0 || (listRate - tp).abs() <= (listRate - rp).abs();
+
+  /// Set the wholesale carton price; per-piece TP is calculated (full precision, so 1 carton = exact price).
+  void setWsCtn(double v) {
+    wsCtn = v;
+    tp = piecesPerCarton > 0 ? v / piecesPerCarton : v;
+  }
 
   /// Converts pieces to "C-B-P" label e.g. 2 ctn 3 box 5 pcs
   String packLabel(num pieces) {
@@ -91,6 +106,7 @@ class Product implements BaseModel {
         'boxesPerCarton': boxesPerCarton,
         'costPrice': costPrice,
         'tp': tp,
+        'wsCtn': wsCtn,
         'rp': rp,
         'lowStockPieces': lowStockPieces,
         'active': active,
@@ -106,6 +122,7 @@ class Product implements BaseModel {
         boxesPerCarton: toI(m['boxesPerCarton']) <= 0 ? 1 : toI(m['boxesPerCarton']),
         costPrice: toD(m['costPrice']),
         tp: toD(m['tp']),
+        wsCtn: m['wsCtn'] == null ? null : toD(m['wsCtn']),
         rp: toD(m['rp']),
         lowStockPieces: toI(m['lowStockPieces']),
         active: m['active'] != false,

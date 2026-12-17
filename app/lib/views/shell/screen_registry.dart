@@ -33,6 +33,7 @@ import '../dispatch/load_sheets_view.dart';
 import '../dispatch/orders_view.dart';
 import '../gps/gps_alerts_view.dart';
 import '../gps/live_map_view.dart';
+import '../gps/shops_map_view.dart';
 import '../gps/route_history_view.dart';
 import '../inventory/alerts_view.dart';
 import '../inventory/companies_view.dart';
@@ -75,6 +76,7 @@ final List<ScreenDef> screens = [
   // Booking
   ScreenDef(Scr.booking, Icons.add_shopping_cart_rounded, Groups.booking, () => const BookOrderView()),
   ScreenDef(Scr.shops, Icons.storefront_rounded, Groups.booking, () => const ShopsView()),
+  ScreenDef(Scr.shopMap, Icons.map_rounded, Groups.booking, () => const ShopsMapView()),
   ScreenDef(Scr.creditLimits, Icons.credit_score_rounded, Groups.booking, () => const CreditLimitsView()),
   ScreenDef(Scr.previousBills, Icons.history_edu_rounded, Groups.booking, () => const PreviousBillsView()),
   ScreenDef(Scr.routes, Icons.alt_route_rounded, Groups.booking, () => const RoutesView()),

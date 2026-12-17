@@ -150,11 +150,12 @@ class SlipDetailView extends StatelessWidget {
       headers: ['Shop', 'Bill No.', 'Khata No.', 'Bill Amount', 'Recovered', 'Status'],
       rows: [
         for (final r in sum.lines)
-          [shops.shopName(r.shopId), r.label, r.khataNo, num0(r.billAmount), num0(r.amount), r.status],
+          [shops.shopName(r.shopId), r.label, r.khataNo, num0(r.billAmount), r.discount > 0 ? '${num0(r.amount)} (+${num0(r.discount)} disc)' : num0(r.amount), r.status],
       ],
       totals: [
         MapEntry('Total (${sum.bills} bills)', money(sum.totalBill)),
         MapEntry('Recovered', money(sum.totalRecovered)),
+        if (sum.totalDiscount > 0) MapEntry('Early payment discount', money(sum.totalDiscount)),
         MapEntry('Baqi on these bills', money(sum.pending)),
         MapEntry('Total pending (all bills)', money(shops.pendingOfUser(s.salesmanId))),
         if (s.status != SlipStatus.open) MapEntry('Cash handed', money(s.cashHanded)),
@@ -221,6 +222,7 @@ class SlipDetailView extends StatelessWidget {
                 Row(children: [
                   _cell('Bill', num0(sum.lines[i].billAmount)),
                   _cell('Recovered', num0(sum.lines[i].amount), color: AppColors.green),
+                  if (sum.lines[i].discount > 0) _cell('Disc', num0(sum.lines[i].discount), color: AppColors.purple),
                   _cell('Baqi', num0(sum.lines[i].pending), color: sum.lines[i].pending > 0.5 ? AppColors.amber : AppColors.muted),
                 ]),
               ]),
@@ -231,6 +233,7 @@ class SlipDetailView extends StatelessWidget {
           child: Column(children: [
             _totalRow('Bills on this slip (${sum.bills})', money(sum.totalBill)),
             _totalRow('Recovered', money(sum.totalRecovered)),
+            if (sum.totalDiscount > 0) _totalRow('Early payment discount', money(sum.totalDiscount)),
             _totalRow('Baqi on these bills', money(sum.pending)),
             const Divider(color: Colors.white24, height: 18),
             _totalRow('${users.nameOf(s.salesmanId)} – total pending (all bills)', money(totalPending), big: true),

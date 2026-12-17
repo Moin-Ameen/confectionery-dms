@@ -12,6 +12,13 @@ final _nf2 = NumberFormat('#,##0.##');
 String money(num v) => '${AppConfig.currency} ${_nf.format(v)}';
 String num0(num v) => _nf.format(v);
 String num2(num v) => _nf2.format(v);
+final _nf3 = NumberFormat('#,##0.###');
+String num3(num v) => _nf3.format(v);
+
+/// Rate as people say it: wholesale per carton ("155.697/ctn"), retail per piece.
+/// [perPiece] is the stored per-piece rate; [ctnPriced] = product has more than 1 piece in a carton.
+String rateLabel(double perPiece, {required bool ws, required int piecesPerCarton}) =>
+    ws && piecesPerCarton > 1 ? '${num3(perPiece * piecesPerCarton)}/ctn' : num2(perPiece);
 String dateFmt(DateTime d) => DateFormat('dd MMM yyyy').format(d);
 String dateTimeFmt(DateTime d) => DateFormat('dd MMM, hh:mm a').format(d);
 String timeFmt(DateTime d) => DateFormat('hh:mm a').format(d);

@@ -204,7 +204,7 @@ class _ReturnFormState extends State<ReturnForm> {
               label: const Text('Add item'),
               onPressed: () async {
                 final p = await pickFromList<Product>(context,
-                    title: 'Returned product', items: inv.myProducts, label: (x) => x.name, subtitle: (x) => 'TP ${num2(x.tp)}',
+                    title: 'Returned product', items: inv.myProducts, label: (x) => x.name, subtitle: (x) => 'WS ${rateLabel(x.tp, ws: true, piecesPerCarton: x.piecesPerCarton)}',
                     leading: (x) => ProductThumb(imageId: x.imageId, name: x.name, size: 40));
                 if (p != null) setState(() => _items.add(ReturnItem(productId: p.id, qty: p.piecesPerBox, rate: p.tp)));
               },

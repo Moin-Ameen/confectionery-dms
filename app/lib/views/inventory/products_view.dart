@@ -31,6 +31,9 @@ class _ProductsViewState extends State<ProductsView> {
     final inv = context.watch<InventoryController>();
     final auth = context.watch<AuthController>();
     double price(Product p) => _pm == 'rt' && p.rp > 0 ? p.rp : p.tp;
+    String shown(Product p) => _pm == 'rt' && p.rp > 0
+        ? 'Retail ${num2(p.rp)}'
+        : 'WS ${rateLabel(p.tp, ws: true, piecesPerCarton: p.piecesPerCarton)}';
     final list = _filter.apply(context, inv.products, q: _q, stockOf: (p) => inv.warehouseQty(p.id), priceOf: price);
     // company-wise groups (when sorted by name)
     final grouped = _filter.sort == 'name';
@@ -129,10 +132,12 @@ class _ProductsViewState extends State<ProductsView> {
                             const SizedBox(height: 4),
                             Text.rich(TextSpan(children: [
                               TextSpan(
-                                  text: '${_pm == 'rt' && p.rp > 0 ? 'Retail' : 'WS'} ${num2(price(p))}',
+                                  text: shown(p),
                                   style: const TextStyle(fontWeight: FontWeight.w700)),
                               TextSpan(
-                                  text: _pm == 'rt' ? '  ·  WS ${num2(p.tp)}' : (p.rp > 0 ? '  ·  Retail ${num2(p.rp)}' : ''),
+                                  text: _pm == 'rt'
+                                      ? '  ·  WS ${rateLabel(p.tp, ws: true, piecesPerCarton: p.piecesPerCarton)}'
+                                      : (p.rp > 0 ? '  ·  Retail ${num2(p.rp)}' : ''),
                                   style: const TextStyle(color: AppColors.muted)),
                             ]), style: const TextStyle(fontSize: 12)),
                           ]),
@@ -244,7 +249,7 @@ class _ProductFormState extends State<ProductForm> {
     _ppb.text = '${p.piecesPerBox}';
     _bpc.text = '${p.boxesPerCarton}';
     _cost.text = p.costPrice == 0 ? '' : num2(p.costPrice).replaceAll(',', '');
-    _tp.text = p.tp == 0 ? '' : num2(p.tp).replaceAll(',', '');
+    _tp.text = p.wsCtn == 0 ? '' : num3(p.wsCtn).replaceAll(',', '');
     _rp.text = p.rp == 0 ? '' : num2(p.rp).replaceAll(',', '');
     _low.text = p.lowStockPieces == 0 ? '' : '${p.lowStockPieces}';
   }
@@ -265,7 +270,7 @@ class _ProductFormState extends State<ProductForm> {
     if (p.piecesPerBox <= 0) p.piecesPerBox = 1;
     if (p.boxesPerCarton <= 0) p.boxesPerCarton = 1;
     p.costPrice = double.tryParse(_cost.text) ?? 0;
-    p.tp = double.tryParse(_tp.text) ?? 0;
+    p.setWsCtn(double.tryParse(_tp.text) ?? 0); // per piece TP = carton price / pieces in carton
     p.rp = double.tryParse(_rp.text) ?? 0;
     p.lowStockPieces = int.tryParse(_low.text) ?? 0;
     final err = await context.read<InventoryController>().saveProduct(p, isNew: isNew);
@@ -330,17 +335,27 @@ class _ProductFormState extends State<ProductForm> {
         ),
         const SectionTitle('Packing (carton → box → piece)'),
         Row(children: [
-          Expanded(child: NumField(_ppb, 'Pieces in 1 box', decimal: false)),
+          Expanded(child: NumField(_ppb, 'Pieces in 1 box', decimal: false, onChanged: (_) => setState(() {}))),
           const Gap(),
-          Expanded(child: NumField(_bpc, 'Boxes in 1 carton', decimal: false)),
+          Expanded(child: NumField(_bpc, 'Boxes in 1 carton', decimal: false, onChanged: (_) => setState(() {}))),
         ]),
-        const SectionTitle('Prices (per piece)'),
+        const SectionTitle('Prices'),
+        NumField(_tp, 'Wholesale price – 1 CARTON (e.g. 155.697)', onChanged: (_) => setState(() {})),
+        Builder(builder: (_) {
+          final ctn = double.tryParse(_tp.text) ?? 0;
+          final ppb = (int.tryParse(_ppb.text) ?? 1).clamp(1, 1 << 30);
+          final ppc = ppb * (int.tryParse(_bpc.text) ?? 1).clamp(1, 1 << 30);
+          if (ctn <= 0) return const SizedBox(height: 10);
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(4, 6, 4, 10),
+            child: Text('= per box ${num3(ctn / ppc * ppb)}  ·  per piece ${num3(ctn / ppc)}  ($ppc pcs in carton)',
+                style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+          );
+        }),
         Row(children: [
-          Expanded(child: NumField(_cost, 'Cost price')),
+          Expanded(child: NumField(_cost, 'Cost price (per piece)')),
           const Gap(),
-          Expanded(child: NumField(_tp, 'Wholesale price (TP)')),
-          const Gap(),
-          Expanded(child: NumField(_rp, 'Retail price (RP)')),
+          Expanded(child: NumField(_rp, 'Retail price (per piece)')),
         ]),
         const Gap(),
         NumField(_low, 'Low stock alert at (pieces)', decimal: false),

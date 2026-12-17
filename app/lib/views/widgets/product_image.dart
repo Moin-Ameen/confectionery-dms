@@ -31,7 +31,14 @@ class ProductThumb extends StatelessWidget {
         if (f == null) return _placeholder();
         return ClipRRect(
           borderRadius: BorderRadius.circular(size / 3.2),
-          child: Image.file(f, width: size, height: size, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _placeholder()),
+          // whole photo, never cropped – every product looks the same size whatever the photo shape
+          child: Container(
+            width: size,
+            height: size,
+            color: Colors.white,
+            padding: EdgeInsets.all(size * 0.04),
+            child: Image.file(f, fit: BoxFit.contain, errorBuilder: (_, __, ___) => _placeholder()),
+          ),
         );
       },
     );
@@ -63,7 +70,12 @@ class ProductPhoto extends StatelessWidget {
               ? _placeholder()
               : Container(color: AppColors.navy.withValues(alpha: 0.06), child: const Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))));
         }
-        return Image.file(f, fit: BoxFit.cover, cacheWidth: 400, errorBuilder: (_, __, ___) => _placeholder());
+        return Container(
+          color: Colors.white,
+          padding: const EdgeInsets.all(6),
+          alignment: Alignment.center,
+          child: Image.file(f, fit: BoxFit.contain, cacheWidth: 500, errorBuilder: (_, __, ___) => _placeholder()),
+        );
       },
     );
   }

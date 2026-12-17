@@ -25,6 +25,9 @@ class InvoiceSettings implements BaseModel {
   String qrLink;
   String qrImageId;
   String qrCaption; // small text under the QR
+  String qrSize; // s / m / l / xl
+  /// Owners / contact numbers shown in the header, one per line: "0333 3850625, Madhur Kumar"
+  String contacts;
   bool showPhotos;
   bool showFreeCol;
   bool showDiscCol;
@@ -57,6 +60,8 @@ class InvoiceSettings implements BaseModel {
     this.qrLink = '',
     this.qrImageId = '',
     this.qrCaption = '',
+    this.qrSize = 'l',
+    this.contacts = '',
     this.showPhotos = false,
     this.showFreeCol = true,
     this.showDiscCol = true,
@@ -71,6 +76,34 @@ class InvoiceSettings implements BaseModel {
   });
 
   bool get isRoll => paper == '80mm' || paper == '58mm';
+
+  /// (number, name) pairs from [contacts].
+  List<(String, String)> get contactList => [
+        for (final l in contacts.split('\n'))
+          if (l.trim().isNotEmpty)
+            (() {
+              final i = l.indexOf(',');
+              return i < 0 ? (l.trim(), '') : (l.substring(0, i).trim(), l.substring(i + 1).trim());
+            })(),
+      ];
+
+  /// QR side in PDF points for the A4/A5 header, or for roll paper.
+  double qrPoints({required bool roll, required bool narrow}) {
+    const a4 = {'s': 70.0, 'm': 95.0, 'l': 125.0, 'xl': 155.0};
+    const r80 = {'s': 90.0, 'm': 115.0, 'l': 140.0, 'xl': 170.0};
+    const r58 = {'s': 75.0, 'm': 95.0, 'l': 115.0, 'xl': 130.0};
+    final m = roll ? (narrow ? r58 : r80) : a4;
+    final v = m[qrSize] ?? m['l']!;
+    return (!roll && narrow) ? v * 0.85 : v; // A5 a little smaller
+  }
+
+  /// ESC/POS QR module size for Bluetooth printers.
+  int qrModule(bool wide) => switch (qrSize) {
+        's' => wide ? 5 : 4,
+        'm' => wide ? 6 : 5,
+        'xl' => wide ? 9 : 7,
+        _ => wide ? 8 : 6,
+      };
 
   /// Text to encode in the QR for a document (empty = no text QR).
   String qrText(String invoiceData) => switch (qrMode) {
@@ -103,6 +136,8 @@ class InvoiceSettings implements BaseModel {
         'qrLink': qrLink,
         'qrImageId': qrImageId,
         'qrCaption': qrCaption,
+        'qrSize': qrSize,
+        'contacts': contacts,
         'showPhotos': showPhotos,
         'showFreeCol': showFreeCol,
         'showDiscCol': showDiscCol,
@@ -138,6 +173,8 @@ class InvoiceSettings implements BaseModel {
       qrMode: s('qrMode', 'invoice'),
       qrLink: s('qrLink', ''),
       qrImageId: s('qrImageId', ''),
+      qrSize: const ['s', 'm', 'l', 'xl'].contains(s('qrSize', 'l')) ? s('qrSize', 'l') : 'l',
+      contacts: s('contacts', ''),
       qrCaption: s('qrCaption', ''),
       showPhotos: b('showPhotos', false),
       showFreeCol: b('showFreeCol', true),

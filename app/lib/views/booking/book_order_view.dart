@@ -265,7 +265,7 @@ class _BookOrderViewState extends State<BookOrderView> {
                                     set(() {});
                                   },
                                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                    Text('${p.packLabel(i.qty)}${i.freeQty > 0 ? ' + ${i.freeQty} free' : ''} @ ${num2(i.rate)}',
+                                    Text('${p.packLabel(i.qty)}${i.freeQty > 0 ? ' + ${i.freeQty} free' : ''} @ ${rateLabel(i.rate, ws: p.isWsRate(i.listRate), piecesPerCarton: p.piecesPerCarton)}',
                                         style: TextStyle(fontSize: 12, color: i.rateChanged ? AppColors.purple : AppColors.muted)),
                                     const SizedBox(width: 4),
                                     const Icon(Icons.edit_rounded, size: 13, color: AppColors.muted),
@@ -558,25 +558,30 @@ class _BookOrderViewState extends State<BookOrderView> {
     final min = oc.minRate(p, base: base);
     final max = oc.maxRate(p, base: base);
     final current = _rates[p.id] ?? base;
+    // wholesale is typed per CARTON, retail per piece
+    final ws = !(oc.useRetail(channel: 'booking', shopId: _shopId, override: _pm) && p.rp > 0);
+    final f = ws && p.ctnPriced ? p.piecesPerCarton.toDouble() : 1.0;
+    final unit = f > 1 ? ' per carton' : ' per piece';
     final v = await promptText(
       context,
-      'Rate for ${p.name}',
-      hint: '${oc.isRetailShop(_shopId) && p.rp > 0 ? 'Retail' : 'Wholesale'} ${num2(base)} · allowed ${num2(min)} – ${max.isInfinite ? 'any' : num2(max)}',
-      initial: current.toStringAsFixed(2),
+      'Rate for ${p.name}$unit',
+      hint: '${ws ? 'Wholesale' : 'Retail'} ${num3(base * f)} · allowed ${num3(min * f)} – ${max.isInfinite ? 'any' : num3(max * f)}',
+      initial: num3(current * f).replaceAll(',', ''),
       number: true,
     );
     if (v == null || !mounted) return;
-    final r = double.tryParse(v);
-    if (r == null || r <= 0) {
+    final entered = double.tryParse(v.trim());
+    if (entered == null || entered <= 0) {
       showSnack(context, 'Enter a valid rate', error: true);
       return;
     }
-    if (r + 0.0001 < min) {
-      showSnack(context, 'Lowest rate you can give is ${num2(min)} (price ${num2(base)})', error: true);
+    final r = entered / f; // stored per piece
+    if (r + 0.0005 / f < min) {
+      showSnack(context, 'Lowest rate you can give is ${num3(min * f)}$unit (price ${num3(base * f)})', error: true);
       return;
     }
-    if (r - 0.0001 > max) {
-      showSnack(context, 'Highest rate you can give is ${num2(max)} (price ${num2(base)})', error: true);
+    if (r - 0.0005 / f > max) {
+      showSnack(context, 'Highest rate you can give is ${num3(max * f)}$unit (price ${num3(base * f)})', error: true);
       return;
     }
     setState(() {
@@ -672,7 +677,10 @@ class _BookCard extends StatelessWidget {
                   ),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Flexible(
-                      child: Text(rateChanged ? 'Rate ${num2(rate)}' : '$priceLabel ${num2(rate)}',
+                      child: Text(
+                          rateChanged
+                              ? 'Rate ${rateLabel(rate, ws: priceLabel == 'WS', piecesPerCarton: product.piecesPerCarton)}'
+                              : '$priceLabel ${rateLabel(rate, ws: priceLabel == 'WS', piecesPerCarton: product.piecesPerCarton)}',
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                               fontSize: 12, fontWeight: FontWeight.w700, color: rateChanged ? AppColors.purple : AppColors.navy)),

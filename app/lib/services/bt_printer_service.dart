@@ -73,6 +73,9 @@ class BtPrinterService {
     if (s.tagline.isNotEmpty) line(s.tagline);
     if (s.address.isNotEmpty) line(s.address);
     if (s.phone.isNotEmpty) line(s.phone);
+    for (final c in s.contactList) {
+      line(c.$2.isEmpty ? c.$1 : '${c.$1} ${c.$2}');
+    }
     if (s.ntn.isNotEmpty) line('NTN: ${s.ntn}');
     line(sep);
     bold(true);
@@ -117,7 +120,7 @@ class BtPrinterService {
       final data = latin1.encode(_ascii(qrText));
       final len = data.length + 3;
       cmd([_gs, 0x28, 0x6B, 4, 0, 0x31, 0x41, 0x32, 0x00]);
-      cmd([_gs, 0x28, 0x6B, 3, 0, 0x31, 0x43, width > 40 ? 6 : 5]);
+      cmd([_gs, 0x28, 0x6B, 3, 0, 0x31, 0x43, s.qrModule(width > 40)]);
       cmd([_gs, 0x28, 0x6B, 3, 0, 0x31, 0x45, 0x30]);
       cmd([_gs, 0x28, 0x6B, len & 0xFF, (len >> 8) & 0xFF, 0x31, 0x50, 0x30, ...data]);
       cmd([_gs, 0x28, 0x6B, 3, 0, 0x31, 0x51, 0x30]);

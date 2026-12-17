@@ -12,7 +12,8 @@ class Recovery implements BaseModel {
   String billLabel; // e.g. INV-1054 or 'Old #123' (previous bills have no invoice no.)
   String khataNo;
   double billAmount; // pending on that bill at time of entry
-  double amount; // recovered
+  double amount; // recovered (cash)
+  double discount; // early payment discount given on this bill (clears the bill with [amount])
   DateTime date;
   String slipId;
   double? lat;
@@ -28,21 +29,25 @@ class Recovery implements BaseModel {
     this.khataNo = '',
     this.billAmount = 0,
     this.amount = 0,
+    this.discount = 0,
     DateTime? date,
     this.slipId = '',
     this.lat,
     this.lng,
   }) : date = date ?? DateTime.now();
 
+  /// Cash + discount: what came off the bill.
+  double get cleared => amount + discount;
+
   String get status {
-    if (amount <= 0) return 'Nil';
-    if (amount + 0.001 >= billAmount) return 'Paid';
+    if (cleared <= 0) return 'Nil';
+    if (cleared + 0.001 >= billAmount) return 'Paid';
     return 'Partial';
   }
 
   String get label => billLabel.isNotEmpty ? billLabel : invoiceLabelOf(billNo);
 
-  double get pending => (billAmount - amount) < 0 ? 0 : billAmount - amount;
+  double get pending => (billAmount - cleared) < 0 ? 0 : billAmount - cleared;
 
   @override
   Map<String, dynamic> toMap() => {
@@ -55,6 +60,7 @@ class Recovery implements BaseModel {
         'khataNo': khataNo,
         'billAmount': billAmount,
         'amount': amount,
+        'discount': discount,
         'date': date.toIso8601String(),
         'slipId': slipId,
         'lat': lat,
@@ -71,6 +77,7 @@ class Recovery implements BaseModel {
         khataNo: toS(m['khataNo']),
         billAmount: toD(m['billAmount']),
         amount: toD(m['amount']),
+        discount: toD(m['discount']),
         date: toDt(m['date']),
         slipId: toS(m['slipId']),
         lat: m['lat'] == null ? null : toD(m['lat']),

@@ -19,6 +19,7 @@ import '../../services/invoice_settings_store.dart';
 import '../shell/home_shell.dart';
 import '../widgets/common.dart';
 import 'duty_schedule_view.dart';
+import 'early_pay_view.dart';
 import '../widgets/update_sheet.dart';
 import '../../controllers/update_controller.dart';
 
@@ -252,13 +253,26 @@ class _SettingsViewState extends State<SettingsView> {
                     ),
                   ),
                 SwitchListTile(
-                  value: (shops.generalRule('priceSwitch') == true),
+                  value: (shops.generalRule('priceSwitch') != false),
                   onChanged: (v) => shops.setRule('priceSwitch', v),
                   title: const Text('Staff can switch WS / Retail'),
                   subtitle: const Text("\"Shop's type\" = retail shops & walk-in get retail, others wholesale. Owner / manager can always switch.",
                       style: TextStyle(fontSize: 12)),
                 ),
                 const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.local_offer_rounded),
+                  title: const Text('Early payment discount'),
+                  subtitle: Text(
+                      shops.earlyPaySlabs.isEmpty
+                          ? 'Off – e.g. paid within 12 days → Rs 90 off'
+                          : shops.earlyPaySlabs
+                              .map((e) => '${e.$1}d → ${num2(e.$2)}${shops.earlyPayType == 'pct' ? '%' : (shops.earlyPayType == 'ctn' ? '/ctn' : '')}')
+                              .join(' · '),
+                      style: const TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EarlyPayView())),
+                ),
                 ListTile(
                   leading: const Icon(Icons.schedule_rounded),
                   title: const Text('Duty timings'),

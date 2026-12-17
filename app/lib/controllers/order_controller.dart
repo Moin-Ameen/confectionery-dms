@@ -85,7 +85,8 @@ class OrderController extends BaseController {
   String priceRule(String channel) {
     final g = db.get(Col.appSettings, 'general') ?? const {};
     final v = toS(g['price_$channel']);
-    return const ['shop', 'ws', 'rt'].contains(v) ? v : 'shop';
+    if (const ['shop', 'ws', 'rt'].contains(v)) return v;
+    return channel == 'booking' ? 'rt' : 'shop'; // booker starts on Retail, can switch to Wholesale
   }
 
   /// Staff may flip WS / Retail on the screen (owner / manager always may).
@@ -93,7 +94,7 @@ class OrderController extends BaseController {
     final u = Session.user;
     if (u == null) return false;
     if (u.role == UserRole.owner || u.role == UserRole.manager) return true;
-    return (db.get(Col.appSettings, 'general') ?? const {})['priceSwitch'] == true;
+    return (db.get(Col.appSettings, 'general') ?? const {})['priceSwitch'] != false; // ON unless admin turned it off
   }
 
   /// true = retail price for this sale. [override] is the WS / Retail switch on the screen ('ws' / 'rt').
@@ -148,6 +149,11 @@ class OrderController extends BaseController {
     return b * (1 + pct / 100);
   }
 
+  /// Rate text for messages: wholesale per carton, retail per piece.
+  String _rt(Product p, double perPiece, double listRate) => p.isWsRate(listRate) && p.ctnPriced
+      ? '${(perPiece * p.piecesPerCarton).toStringAsFixed(3)}/ctn'
+      : perPiece.toStringAsFixed(2);
+
   /// Error message if any line is outside the allowed rate range.
   String? rateError(List<OrderItem> items) {
     for (final i in items) {
@@ -157,11 +163,11 @@ class OrderController extends BaseController {
       final base = i.listRate > 0 ? i.listRate : p.tp;
       final min = minRate(p, base: base);
       if (i.rate + 0.0001 < min) {
-        return '${p.name}: lowest allowed rate is ${min.toStringAsFixed(2)} (price ${base.toStringAsFixed(2)})';
+        return '${p.name}: lowest allowed rate is ${_rt(p, min, base)} (price ${_rt(p, base, base)})';
       }
       final max = maxRate(p, base: base);
       if (i.rate - 0.0001 > max) {
-        return '${p.name}: highest allowed rate is ${max.toStringAsFixed(2)} (TP ${p.tp.toStringAsFixed(2)})';
+        return '${p.name}: highest allowed rate is ${_rt(p, max, base)} (price ${_rt(p, base, base)})';
       }
     }
     return null;
@@ -177,10 +183,10 @@ class OrderController extends BaseController {
       final min = base * (1 - u.maxRateDiscountPct.clamp(0, 100) / 100);
       final max = base * (1 + u.maxRateIncreasePct.clamp(0, 1000) / 100);
       if (i.rate + 0.0001 < min) {
-        return '${p.name}: rate ${i.rate.toStringAsFixed(2)} is below ${u.name}\'s limit ${min.toStringAsFixed(2)} – use "Edit rates" first';
+        return '${p.name}: rate ${_rt(p, i.rate, base)} is below ${u.name}\'s limit ${_rt(p, min, base)} – use "Edit rates" first';
       }
       if (i.rate - 0.0001 > max) {
-        return '${p.name}: rate ${i.rate.toStringAsFixed(2)} is above ${u.name}\'s limit ${max.toStringAsFixed(2)} – use "Edit rates" first';
+        return '${p.name}: rate ${_rt(p, i.rate, base)} is above ${u.name}\'s limit ${_rt(p, max, base)} – use "Edit rates" first';
       }
     }
     return null;
@@ -347,7 +353,7 @@ class OrderController extends BaseController {
   }
 
   double recoveredOn(String orderId) =>
-      db.all(Col.recoveries).where((r) => r['orderId'] == orderId).fold(0.0, (s, r) => s + toD(r['amount']));
+      db.all(Col.recoveries).where((r) => r['orderId'] == orderId).fold(0.0, (s, r) => s + toD(r['amount']) + toD(r['discount']));
 
   /// Add or edit an old bill: goes to the shop khata and counts in the booker's outstanding.
   Future<String?> savePreviousBill({
@@ -423,9 +429,9 @@ class OrderController extends BaseController {
       if (i.rate <= 0) return '${p.name}: rate must be more than zero';
       final base = i.listRate > 0 ? i.listRate : p.tp;
       final min = minRate(p, base: base);
-      if (i.rate + 0.0001 < min) return '${p.name}: lowest allowed rate is ${min.toStringAsFixed(2)}';
+      if (i.rate + 0.0001 < min) return '${p.name}: lowest allowed rate is ${_rt(p, min, base)}';
       final max = maxRate(p, base: base) > p.rp ? maxRate(p, base: base) : p.rp;
-      if (i.rate - 0.0001 > max) return '${p.name}: highest allowed rate is ${max.toStringAsFixed(2)}';
+      if (i.rate - 0.0001 > max) return '${p.name}: highest allowed rate is ${_rt(p, max, base)}';
     }
     return null;
   }

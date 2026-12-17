@@ -27,11 +27,18 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
   final rateChanged = o.items.any((i) => i.rateChanged);
   final hasScheme = o.items.any((i) => i.discountPct > 0);
   final detail = s.showDiscountDetails && (rateChanged || hasScheme);
+  // wholesale rates are shown per carton ("155.697/ctn"), retail per piece
+  String rt(OrderItem i, double perPiece) {
+    final p = inv.product(i.productId);
+    if (p == null) return num2(perPiece);
+    return rateLabel(perPiece, ws: p.isWsRate(i.listRate), piecesPerCarton: p.piecesPerCarton);
+  }
+
   String discCell(OrderItem i) {
     final parts = <String>[];
     final d = i.listRate - i.rate;
-    if (d > 0.0001) parts.add('-${num2(d)}');
-    if (d < -0.0001) parts.add('+${num2(-d)}');
+    if (d > 0.0001) parts.add('-${rt(i, d)}');
+    if (d < -0.0001) parts.add('+${rt(i, -d)}');
     if (i.discountPct > 0) parts.add('${num2(i.discountPct)}%');
     return parts.isEmpty ? '-' : parts.join(' / ');
   }
@@ -52,8 +59,8 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
         inv.productName(i.productId),
         inv.product(i.productId)?.packLabel(i.qty) ?? '${i.qty}',
         if (s.showFreeCol) '${i.freeQty}',
-        if (detail) ...[num2(i.listRate), discCell(i), num2(finalRate(i))] else ...[
-          if (s.showRateCol) num2(i.rate),
+        if (detail) ...[rt(i, i.listRate), discCell(i), rt(i, finalRate(i))] else ...[
+          if (s.showRateCol) rt(i, i.rate),
           if (s.showDiscCol) num2(i.discountPct),
         ],
         num0(i.amount),
@@ -62,7 +69,7 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
   final rowNotes = [
     for (final i in o.items)
       detail && (i.rateChanged || i.discountPct > 0)
-          ? '${inv.product(i.productId)?.packLabel(i.qty) ?? i.qty} x ${num2(finalRate(i))} (price ${num2(i.listRate)} ${discCell(i)})'
+          ? '${inv.product(i.productId)?.packLabel(i.qty) ?? i.qty} x ${rt(i, finalRate(i))} (price ${rt(i, i.listRate)} ${discCell(i)})'
           : ''
   ];
   // totals row: qty in ctn / box / pcs summed product by product, free pieces, amount

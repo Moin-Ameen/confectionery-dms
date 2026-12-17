@@ -229,23 +229,12 @@ class ShopDetailView extends StatelessWidget {
             ),
           ),
         ]),
-        if (auth.can(Scr.shops, PermAction.edit)) ...[
+        if (auth.can(Scr.shops, PermAction.edit) || auth.can(Scr.shopMap, PermAction.add)) ...[
           const Gap(),
           OutlinedButton.icon(
             icon: const Icon(Icons.my_location_rounded),
-            label: Text(s.lat == null ? 'Save shop GPS location (I am at shop)' : 'Update shop GPS location'),
-            onPressed: () async {
-              final pos = await GpsService.instance.current();
-              if (!context.mounted) return;
-              if (pos == null) {
-                showSnack(context, 'Could not get location. Turn on GPS.', error: true);
-                return;
-              }
-              s.lat = pos.latitude;
-              s.lng = pos.longitude;
-              final err = await shops.saveShop(s);
-              if (context.mounted) handleResult(context, err, success: 'Location saved');
-            },
+            label: Text(s.lat == null ? 'Save shop location (I am at the shop)' : 'Update shop location (I am at the shop)'),
+            onPressed: () => saveShopLocationHere(context, s),
           ),
         ],
         SectionTitle('Pending bills (${bills.length})'),
@@ -365,6 +354,27 @@ class _ShopFormState extends State<ShopForm> {
               style: const TextStyle(fontSize: 12, color: AppColors.muted),
             ),
           ),
+        const Gap(),
+        OutlinedButton.icon(
+          icon: Icon(s.lat == null ? Icons.add_location_alt_rounded : Icons.location_on_rounded,
+              color: s.lat == null ? null : AppColors.green),
+          label: Text(s.lat == null
+              ? 'Use my current location (I am at the shop)'
+              : 'Location set ${s.lat!.toStringAsFixed(5)}, ${s.lng!.toStringAsFixed(5)} – tap to retake'),
+          onPressed: () async {
+            final pos = await GpsService.instance.current();
+            if (!context.mounted) return;
+            if (pos == null) {
+              showSnack(context, 'Could not get location. Turn on GPS.', error: true);
+              return;
+            }
+            setState(() {
+              s.lat = pos.latitude;
+              s.lng = pos.longitude;
+            });
+            showSnack(context, 'Location taken (±${pos.accuracy.toStringAsFixed(0)} m) – press Save shop');
+          },
+        ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Active'),
@@ -431,4 +441,29 @@ Future<void> _bulkPriceType(BuildContext context, ShopController shops) async {
   if (ok != true) return;
   final n = await shops.setPriceTypes(type, routeId: route);
   if (context.mounted) showSnack(context, '$n shops set to ${type == 'retail' ? 'Retail' : 'Wholesale'} price');
+}
+
+
+/// Take the phone's current GPS point and save it as this shop's location (after confirming shop + route).
+Future<void> saveShopLocationHere(BuildContext context, Shop s) async {
+  final shops = context.read<ShopController>();
+  showSnack(context, 'Getting your location…');
+  final pos = await GpsService.instance.current();
+  if (!context.mounted) return;
+  if (pos == null) {
+    showSnack(context, 'Could not get location. Turn on GPS and try again at the shop.', error: true);
+    return;
+  }
+  final weak = pos.accuracy > 50;
+  final ok = await confirmDialog(
+    context,
+    'Save location?',
+    'Shop: ${s.name}\nRoute: ${shops.routeName(s.routeId)}\n'
+        'GPS accuracy: ±${pos.accuracy.toStringAsFixed(0)} m${weak ? '  (weak – step outside / wait a moment for better)' : ''}\n\n'
+        'Save only when you are standing at this shop.',
+    ok: 'Save',
+  );
+  if (!ok || !context.mounted) return;
+  final err = await shops.saveShopLocation(s.id, pos.latitude, pos.longitude, accuracy: pos.accuracy);
+  if (context.mounted) handleResult(context, err, success: 'Location saved for ${s.name}');
 }

@@ -261,6 +261,7 @@ class ReportController extends BaseController {
     for (final r in recovery.recoveries) {
       if (!mine.contains(r.orderId)) continue;
       rows.add(HistoryRow(r.date, 'recovery', 'Recovery · ${r.label}', r.shopId, -r.amount));
+      if (r.discount > 0) rows.add(HistoryRow(r.date, 'recovery', 'Early payment discount · ${r.label}', r.shopId, -r.discount));
     }
     for (final r in returns.returns) {
       if (r.userId != userId || r.status == 'rejected') continue;

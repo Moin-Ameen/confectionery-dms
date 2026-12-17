@@ -27,6 +27,7 @@ class SysAcc {
   static const sales = 'sales';
   static const otherIncome = 'otherIncome';
   static const salesReturn = 'salesReturn';
+  static const earlyDisc = 'earlyDisc';
   static const cogs = 'cogs';
   static const stockLoss = 'stockLoss';
   static const commission = 'commission';

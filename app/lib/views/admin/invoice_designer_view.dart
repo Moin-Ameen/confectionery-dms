@@ -54,6 +54,7 @@ class _InvoiceDesignerViewState extends State<InvoiceDesignerView> {
       'footer': TextEditingController(text: _s.footer),
       'qrLink': TextEditingController(text: _s.qrLink),
       'qrCaption': TextEditingController(text: _s.qrCaption),
+      'contacts': TextEditingController(text: _s.contacts),
     };
   }
 
@@ -69,6 +70,7 @@ class _InvoiceDesignerViewState extends State<InvoiceDesignerView> {
     _s.footer = _t['footer']!.text.trim();
     _s.qrLink = _t['qrLink']!.text.trim();
     _s.qrCaption = _t['qrCaption']!.text.trim();
+    _s.contacts = _t['contacts']!.text.trim();
   }
 
   void _set(VoidCallback f) => setState(() {
@@ -264,6 +266,10 @@ class _InvoiceDesignerViewState extends State<InvoiceDesignerView> {
         Expanded(child: _field('ntn', 'NTN / STRN')),
       ]),
       _field('email', 'Email', type: TextInputType.emailAddress),
+      const SectionTitle('Owner / contact numbers'),
+      _field('contacts', 'One per line: number, name', lines: 4),
+      const Text('e.g.  0333 3850625, Madhur Kumar  – shown side by side in the invoice header with the name under each number.',
+          style: TextStyle(fontSize: 11, color: AppColors.muted)),
       const SectionTitle('Header'),
       _field('title', 'Invoice title (e.g. INVOICE, SALES INVOICE, BILL)'),
       SegmentedButton<String>(
@@ -348,6 +354,20 @@ class _InvoiceDesignerViewState extends State<InvoiceDesignerView> {
               const Text('QR holds invoice no., shop and amount – scan in the app to open the invoice.',
                   style: TextStyle(fontSize: 12, color: AppColors.muted)),
             const Gap(10),
+            const Text('QR size', style: TextStyle(fontWeight: FontWeight.w600)),
+            const Gap(6),
+            SegmentedButton<String>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: 's', label: Text('Small')),
+                ButtonSegment(value: 'm', label: Text('Medium')),
+                ButtonSegment(value: 'l', label: Text('Large')),
+                ButtonSegment(value: 'xl', label: Text('X-Large')),
+              ],
+              selected: {_s.qrSize},
+              onSelectionChanged: (v) => _set(() => _s.qrSize = v.first),
+            ),
+            const Gap(10),
             TextField(
               controller: _t['qrCaption'],
               onChanged: (_) => _dirty = true,
@@ -360,7 +380,7 @@ class _InvoiceDesignerViewState extends State<InvoiceDesignerView> {
       _switch('Rate column', _s.showRateCol, (v) => _s.showRateCol = v),
       _switch('Discount % column', _s.showDiscCol, (v) => _s.showDiscCol = v),
       _switch('Discount details', _s.showDiscountDetails, (v) => _s.showDiscountDetails = v,
-          sub: 'When a rate is reduced: TP, discount, final rate and "You saved"'),
+          sub: 'When a rate is reduced: price, discount and final rate'),
       _switch('Previous & total khata balance', _s.showPrevBalance, (v) => _s.showPrevBalance = v),
       _switch('Booker name', _s.showBooker, (v) => _s.showBooker = v),
       _switch('Delivery person name', _s.showSalesman, (v) => _s.showSalesman = v),

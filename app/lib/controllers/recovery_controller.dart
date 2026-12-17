@@ -17,6 +17,8 @@ class SlipSummary {
   int get bills => lines.length;
   double get totalBill => lines.fold(0, (s, r) => s + r.billAmount);
   double get totalRecovered => lines.fold(0, (s, r) => s + r.amount);
+  /// Early payment discounts given on this slip (not cash).
+  double get totalDiscount => lines.fold(0, (s, r) => s + r.discount);
   double get pending => lines.fold(0, (s, r) => s + r.pending);
   double get cash => slip.status == SlipStatus.approved ? slip.cashReceived : slip.cashHanded;
 
@@ -99,6 +101,18 @@ class RecoveryController extends BaseController {
   }) async {
     if (amount < 0) return 'Amount cannot be negative';
     if (amount > billAmount + 0.5) return 'Amount is more than bill pending';
+    // early payment discount: only when this payment clears the whole bill inside the days the owner set
+    var discount = 0.0;
+    if (orderId.isNotEmpty && amount + 0.5 < billAmount) {
+      final om = db.get(Col.orders, orderId);
+      if (om != null) {
+        final o = SaleOrder.fromMap(om);
+        final d = shops.earlyDiscountFor(o);
+        // real pending of the bill now (all entries so far), not just what the screen showed
+        final pending = o.net - o.paidNow - (shops.recoveredByBill()[o.id] ?? 0);
+        if (d > 0 && amount + 0.5 < pending && amount + d + 0.5 >= pending) discount = pending - amount;
+      }
+    }
     final slip = await todaySlip(Session.userId);
     if (linesOf(slip.id).any((r) => r.orderId == orderId && orderId.isNotEmpty)) {
       return 'Bill ${billLabel.isNotEmpty ? billLabel : invoiceLabelOf(billNo)} is already on today\'s slip';
@@ -114,6 +128,7 @@ class RecoveryController extends BaseController {
       khataNo: shop?.khataNo ?? '',
       billAmount: billAmount,
       amount: amount,
+      discount: discount,
       slipId: slip.id,
     );
     final loc = await tracking.checkIn(PingKind.recoveryCheckIn, r.id, 'Recovery bill ${r.label} – ${shop?.name ?? ''}');
@@ -123,7 +138,8 @@ class RecoveryController extends BaseController {
     }
     await db.put(Col.recoveries, r.toMap());
     await log('created', 'Recovery', refId: r.id,
-        details: 'Bill ${r.label} ${shop?.name ?? ''} ${AppConfig.currency} ${amount.toStringAsFixed(0)} (${r.status})');
+        details: 'Bill ${r.label} ${shop?.name ?? ''} ${AppConfig.currency} ${amount.toStringAsFixed(0)}'
+            '${discount > 0 ? ' + early payment discount ${discount.toStringAsFixed(0)}' : ''} (${r.status})');
     changed();
     return null;
   }
@@ -180,6 +196,11 @@ class RecoveryController extends BaseController {
       cashReceived: cashReceived,
       narration: 'Recovery slip ${s.day}',
     );
+    final discShop = <String, double>{};
+    for (final r in sum.lines) {
+      if (r.discount > 0) discShop[r.shopId] = (discShop[r.shopId] ?? 0) + r.discount;
+    }
+    await accounts.postEarlyDiscount(refId: s.id, shopAmounts: discShop, narration: 'Early payment discount – slip ${s.day}');
     await db.put(Col.slips, s.toMap());
     final diff = sum.totalRecovered - cashReceived;
     await log('approved', 'Recovery Slip', refId: s.id,

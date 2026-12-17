@@ -192,12 +192,21 @@ class _CounterSaleViewState extends State<CounterSaleView> {
   }
 
   Future<void> _editRate(_Line l) async {
-    final v = await promptText(context, 'Rate for ${l.p.name} (Wholesale ${num2(l.p.tp)}${l.p.rp > 0 ? ' · Retail ${num2(l.p.rp)}' : ''})',
-        initial: num2(l.rate ?? _defaultRate(l.p)).replaceAll(',', ''), number: true);
+    final p = l.p;
+    final def = _defaultRate(p);
+    // wholesale is typed per CARTON, retail per piece
+    final ws = p.isWsRate(def);
+    final f = ws && p.ctnPriced ? p.piecesPerCarton.toDouble() : 1.0;
+    final v = await promptText(
+        context,
+        'Rate for ${p.name} ${f > 1 ? 'per carton' : 'per piece'} '
+        '(Wholesale ${num3(p.wsCtn)}/ctn${p.rp > 0 ? ' · Retail ${num2(p.rp)}/pc' : ''})',
+        initial: num3((l.rate ?? def) * f).replaceAll(',', ''),
+        number: true);
     if (v == null) return;
     final r = double.tryParse(v.trim());
     if (r == null || r <= 0) return;
-    setState(() => l.rate = r);
+    setState(() => l.rate = (r / f - def).abs() < 0.00001 ? null : r / f);
   }
 
   /// Admin: add a product photo right from the catalog (syncs to all phones).
@@ -282,7 +291,7 @@ class _CounterSaleViewState extends State<CounterSaleView> {
                                   set(() {});
                                 },
                                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                  Text('@ ${num2(rate)}',
+                                  Text('@ ${rateLabel(rate, ws: l.p.isWsRate(_defaultRate(l.p)), piecesPerCarton: l.p.piecesPerCarton)}',
                                       style: TextStyle(fontSize: 13, color: l.rate != null ? AppColors.amber : AppColors.muted)),
                                   const SizedBox(width: 4),
                                   const Icon(Icons.edit_rounded, size: 14, color: AppColors.muted),
@@ -694,7 +703,7 @@ class _ProductCard extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: out ? () => showSnack(context, '${p.name}: no stock in warehouse', error: true) : onAdd,
+          onTap: out ? () => showSnack(context, '${p.name}: no stock', error: true) : onAdd,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Expanded(
               child: Stack(fit: StackFit.expand, children: [
@@ -762,7 +771,7 @@ class _ProductCard extends StatelessWidget {
                             child: FittedBox(
                               alignment: Alignment.centerLeft,
                               fit: BoxFit.scaleDown,
-                              child: Text(money(rate),
+                              child: Text('${AppConfig.currency} ${rateLabel(rate, ws: p.isWsRate(rate), piecesPerCarton: p.piecesPerCarton)}',
                                   style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.navy)),
                             ),
                           ),

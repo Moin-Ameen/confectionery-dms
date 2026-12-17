@@ -48,6 +48,7 @@ class AccountsController extends BaseController {
     ['4100', 'Other Income / Cash Excess', 'income', SysAcc.otherIncome],
     ['5000', 'Cost of Goods Sold', 'expense', SysAcc.cogs],
     ['5050', 'Sales Returns', 'expense', SysAcc.salesReturn],
+    ['5060', 'Early Payment Discount', 'expense', SysAcc.earlyDisc],
     ['5100', 'Stock Damage / Short', 'expense', SysAcc.stockLoss],
     ['5200', 'Commission', 'expense', SysAcc.commission],
     ['5300', 'Fuel', 'expense', SysAcc.fuel],
@@ -509,6 +510,22 @@ class AccountsController extends BaseController {
     await post(id: 'cr-$refId', type: VoucherType.cashReceipt, refId: refId, narration: narration, lines: [
       VoucherLine(accountId: accountId.isEmpty ? _id(SysAcc.cash) : accountId, debit: amount),
       VoucherLine(accountId: _id(SysAcc.receivable), credit: amount, partyType: PartyType.shop, partyId: shopId),
+    ]);
+  }
+
+  /// Early payment discount (bill paid within the days the owner set): shop khata comes down, expense goes up.
+  Future<void> postEarlyDiscount({required String refId, required Map<String, double> shopAmounts, required String narration}) async {
+    final lines = <VoucherLine>[];
+    var total = 0.0;
+    for (final e in shopAmounts.entries) {
+      if (e.value <= 0.004) continue;
+      total += e.value;
+      lines.add(VoucherLine(accountId: _id(SysAcc.receivable), credit: e.value, partyType: PartyType.shop, partyId: e.key, memo: 'Early payment discount'));
+    }
+    if (total <= 0.004) return;
+    await post(id: 'epd-$refId', type: VoucherType.journal, refId: refId, narration: narration, lines: [
+      VoucherLine(accountId: _id(SysAcc.earlyDisc), debit: total, memo: 'Early payment discount'),
+      ...lines,
     ]);
   }
 

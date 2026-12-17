@@ -122,14 +122,14 @@ class PdfService {
     if (format.height == double.infinity) {
       doc.addPage(pw.Page(
         pageFormat: format.copyWith(marginLeft: 6, marginRight: 6, marginTop: 8, marginBottom: 8),
-        build: (_) => _roll(d, s, logo, qr(format.width < 170 ? 95 : 120)),
+        build: (_) => _roll(d, s, logo, qr(s.qrPoints(roll: true, narrow: format.width < 170))),
       ));
     } else {
       final small = format == PdfPageFormat.a5;
       doc.addPage(pw.MultiPage(
         pageFormat: format,
         margin: pw.EdgeInsets.all(small ? 18 : 28),
-        header: (ctx) => ctx.pageNumber == 1 ? _header(d, s, logo, qr(small ? 90 : 110)) : pw.SizedBox(),
+        header: (ctx) => ctx.pageNumber == 1 ? _header(d, s, logo, qr(s.qrPoints(roll: false, narrow: small)), s.qrPoints(roll: false, narrow: small)) : pw.SizedBox(),
         footer: (ctx) => _footer(s, ctx),
         build: (ctx) => _body(d, s, photos, withPhotos),
       ));
@@ -150,7 +150,7 @@ class PdfService {
   pw.Widget _qr(String data, double size) =>
       pw.BarcodeWidget(barcode: pw.Barcode.qrCode(), data: data, width: size, height: size, drawText: false);
 
-  pw.Widget _header(PrintDoc d, InvoiceSettings s, pw.MemoryImage? logo, pw.Widget? qrW) {
+  pw.Widget _header(PrintDoc d, InvoiceSettings s, pw.MemoryImage? logo, pw.Widget? qrW, [double qrSide = 60]) {
     final color = PdfColor.fromInt(s.color);
     final modern = s.template == 'modern';
     final minimal = s.template == 'minimal';
@@ -167,13 +167,32 @@ class PdfService {
         if (s.phone.isNotEmpty || s.email.isNotEmpty)
           pw.Text([s.phone, s.email].where((e) => e.isNotEmpty).join('  ·  '), style: pw.TextStyle(fontSize: _f(s, 8.5), color: sub)),
         if (s.ntn.isNotEmpty) pw.Text('NTN: ${s.ntn}', style: pw.TextStyle(fontSize: _f(s, 8.5), color: sub)),
+        if (s.contactList.isNotEmpty) ...[
+          pw.SizedBox(height: 6),
+          // owners' numbers with names, side by side (like the printed bill book)
+          pw.Wrap(
+            alignment: center ? pw.WrapAlignment.center : pw.WrapAlignment.start,
+            runSpacing: 4,
+            children: [
+              for (var i = 0; i < s.contactList.length; i++)
+                pw.Container(
+                  padding: pw.EdgeInsets.only(left: i == 0 ? 0 : 7, right: 7),
+                  decoration: i == 0 ? null : pw.BoxDecoration(border: pw.Border(left: pw.BorderSide(color: sub, width: 0.8))),
+                  child: pw.Column(children: [
+                    pw.Text(s.contactList[i].$1, style: pw.TextStyle(fontSize: _f(s, 8.5), fontWeight: pw.FontWeight.bold, color: txt)),
+                    if (s.contactList[i].$2.isNotEmpty) pw.Text(s.contactList[i].$2, style: pw.TextStyle(fontSize: _f(s, 7.5), color: sub)),
+                  ]),
+                ),
+            ],
+          ),
+        ],
       ],
     );
     final logoW = logo == null ? null : pw.Container(width: 54, height: 54, child: pw.Image(logo, fit: pw.BoxFit.contain));
     pw.Widget content;
     if (center) {
       content = pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
-        if (qrW != null) pw.SizedBox(width: 60),
+        if (qrW != null) pw.SizedBox(width: qrSide),
         pw.Expanded(
           child: pw.Column(children: [
             if (logoW != null) logoW,
@@ -265,7 +284,7 @@ class PdfService {
                 pw.Padding(
                   padding: const pw.EdgeInsets.all(2),
                   child: (r < photos.length && photos[r] != null)
-                      ? pw.Image(photos[r]!, width: 26, height: 26, fit: pw.BoxFit.cover)
+                      ? pw.Image(photos[r]!, width: 26, height: 26, fit: pw.BoxFit.contain)
                       : pw.SizedBox(width: 26, height: 26),
                 ),
               if (sr)
@@ -408,6 +427,8 @@ class PdfService {
       if (s.tagline.isNotEmpty) pw.Center(child: pw.Text(s.tagline, style: pw.TextStyle(fontSize: f(7.5)))),
       if (s.address.isNotEmpty) pw.Center(child: pw.Text(s.address, textAlign: pw.TextAlign.center, style: pw.TextStyle(fontSize: f(7.5)))),
       if (s.phone.isNotEmpty) pw.Center(child: pw.Text(s.phone, style: pw.TextStyle(fontSize: f(7.5)))),
+      for (final c in s.contactList)
+        pw.Center(child: pw.Text(c.$2.isEmpty ? c.$1 : '${c.$1}  ${c.$2}', style: pw.TextStyle(fontSize: f(7.5)))),
       if (s.ntn.isNotEmpty) pw.Center(child: pw.Text('NTN: ${s.ntn}', style: pw.TextStyle(fontSize: f(7.5)))),
       line(),
       pw.Center(child: pw.Text('$title ${d.number}', style: pw.TextStyle(fontSize: f(10), fontWeight: pw.FontWeight.bold))),

@@ -14,6 +14,8 @@ class Scr {
   // Booker, shops
   static const routes = 'routes';
   static const shops = 'shops';
+  /// view = see all shops on the map; add = save a shop's GPS location standing at the shop
+  static const shopMap = 'shopMap';
   static const booking = 'booking';
   static const schemes = 'schemes';
   static const creditLimits = 'creditLimits';
@@ -60,7 +62,7 @@ class Scr {
 
   static const all = [
     dashboard, products, companies, purchases, stock, vanStock, adjust, alerts,
-    routes, shops, creditLimits, previousBills, booking, schemes, counterSale, vanSale, orders, invoices, loadSheets, delivery, returns,
+    routes, shops, shopMap, creditLimits, previousBills, booking, schemes, counterSale, vanSale, orders, invoices, loadSheets, delivery, returns,
     recovery, slips, outstanding, chartAccounts, vouchers, ledgers, cashbook, expenses, finReports,
     salesmanReport, performance, commission, liveMap, routeHistory, gpsAlerts, users, activityLog, invoiceDesign, backup, dataCleanup, settings, bookerCredit, bookerReport, supplierPayable, intelligence,
   ];
@@ -76,6 +78,7 @@ class Scr {
     alerts: 'Stock Alerts',
     routes: 'Routes',
     shops: 'Shops & Credit',
+    shopMap: 'Shops Map',
     booking: 'Book Order',
     schemes: 'Schemes',
     creditLimits: 'Credit Limits',
@@ -201,7 +204,8 @@ Set<String> defaultPermissions(UserRole role) {
       return _grant({
         Scr.dashboard: _v,
         Scr.routes: _v,
-        Scr.shops: _vae,
+        Scr.shops: _v, // adding / editing shops only when the owner allows it (Users → permissions)
+        Scr.shopMap: [PermAction.add], // can save shop location at the shop; map only if owner allows
         Scr.booking: _va,
         Scr.orders: [PermAction.view, PermAction.edit],
         Scr.invoices: _v,
@@ -216,7 +220,8 @@ Set<String> defaultPermissions(UserRole role) {
       return _grant({
         Scr.dashboard: _v,
         Scr.vanSale: _vae, // own van only
-        Scr.shops: _va,
+        Scr.shops: _v,
+        Scr.shopMap: [PermAction.add],
         Scr.invoices: _v,
         Scr.recovery: _va,
         Scr.outstanding: _v,
@@ -229,6 +234,7 @@ Set<String> defaultPermissions(UserRole role) {
       return _grant({
         Scr.dashboard: _v,
         Scr.shops: _v,
+        Scr.shopMap: [PermAction.add],
         Scr.delivery: _vae,
         Scr.invoices: _v,
         Scr.vanStock: _v,

@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../config/app_config.dart';
+import '../../controllers/base_controller.dart';
 import '../../controllers/inventory_controller.dart';
 import '../../controllers/order_controller.dart';
 import '../../controllers/shop_controller.dart';
 import '../../models/product.dart';
+import '../../models/user.dart';
 
 /// Filter used on Book Order, Counter Sale, Van Sale and Products.
 class ProductFilter {
@@ -81,6 +83,8 @@ Future<ProductFilter?> showProductFilterSheet(BuildContext context, ProductFilte
   final inv = context.read<InventoryController>();
   final companies = inv.companies.where((c) => c.active).toList();
   final cats = inv.categories;
+  // company filter is for the office only (owner / admin staff)
+  final fieldUser = Session.user?.role.isField ?? false;
   return showModalBottomSheet<ProductFilter>(
     context: context,
     isScrollControlled: true,
@@ -110,9 +114,11 @@ Future<ProductFilter?> showProductFilterSheet(BuildContext context, ProductFilte
               Flexible(
                 child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), children: [
                   const Text('Filter products', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                  title('Company'),
-                  chips([const MapEntry('', 'All'), for (final c in companies) MapEntry(c.id, c.name)], f.companyId,
-                      (v) => f.companyId = v),
+                  if (!fieldUser) ...[
+                    title('Company'),
+                    chips([const MapEntry('', 'All'), for (final c in companies) MapEntry(c.id, c.name)], f.companyId,
+                        (v) => f.companyId = v),
+                  ],
                   title('Category'),
                   chips([const MapEntry('', 'All'), for (final c in cats) MapEntry(c, c)], f.category, (v) => f.category = v),
                   title('Show'),

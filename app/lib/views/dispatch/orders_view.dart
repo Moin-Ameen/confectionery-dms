@@ -306,16 +306,16 @@ class OrderDetailView extends StatelessWidget {
                     Text(inv.productName(i.productId), style: const TextStyle(fontWeight: FontWeight.w600)),
                     Text(
                       '${inv.product(i.productId)?.packLabel(i.qty) ?? i.qty}'
-                      '${i.freeQty > 0 ? ' + ${i.freeQty} free' : ''} @ ${num2(i.rate)}'
+                      '${i.freeQty > 0 ? ' + ${i.freeQty} free' : ''} @ ${_rl(inv, i, i.rate)}'
                       '${i.discountPct > 0 ? ' · ${num2(i.discountPct)}% off' : ''}',
                       style: const TextStyle(fontSize: 12, color: AppColors.muted),
                     ),
                     if (i.rateChanged)
                       Text(
                         i.rate < i.listRate
-                            ? 'Price ${num2(i.listRate)} − discount ${num2(i.listRate - i.rate)} = ${num2(i.rate)} '
+                            ? 'Price ${_rl(inv, i, i.listRate)} − discount ${_rl(inv, i, i.listRate - i.rate)} = ${_rl(inv, i, i.rate)} '
                                 '(saved ${num0((i.listRate - i.rate) * i.qty)})'
-                            : 'Price ${num2(i.listRate)} + ${num2(i.rate - i.listRate)} = ${num2(i.rate)} (above price)',
+                            : 'Price ${_rl(inv, i, i.listRate)} + ${_rl(inv, i, i.rate - i.listRate)} = ${_rl(inv, i, i.rate)} (above price)',
                         style: const TextStyle(fontSize: 12, color: AppColors.purple, fontWeight: FontWeight.w600),
                       ),
                   ]),
@@ -434,7 +434,14 @@ class OrderDetailView extends StatelessWidget {
 Future<void> _editRates(BuildContext context, SaleOrder o) async {
   final inv = context.read<InventoryController>();
   final oc = context.read<OrderController>();
-  final ctrls = {for (final i in o.items) i.productId: TextEditingController(text: i.rate.toStringAsFixed(2))};
+  // wholesale lines are edited per CARTON, retail per piece
+  double f(OrderItem i) {
+    final p = inv.product(i.productId);
+    return p != null && p.ctnPriced && p.isWsRate(i.listRate) ? p.piecesPerCarton.toDouble() : 1.0;
+  }
+
+  final ctrls = {for (final i in o.items) i.productId: TextEditingController(text: num3(i.rate * f(i)).replaceAll(',', ''))};
+  final factor = {for (final i in o.items) i.productId: f(i)};
   final reason = TextEditingController();
   await showModalBottomSheet(
     context: context,
@@ -459,7 +466,7 @@ Future<void> _editRates(BuildContext context, SaleOrder o) async {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(inv.productName(i.productId), style: const TextStyle(fontWeight: FontWeight.w600)),
-                    Text('${inv.product(i.productId)?.packLabel(i.qty) ?? i.qty} · TP ${num2(i.listRate)}',
+                    Text('${inv.product(i.productId)?.packLabel(i.qty) ?? i.qty} · price ${_rl(inv, i, i.listRate)}',
                         style: const TextStyle(fontSize: 11, color: AppColors.muted)),
                   ]),
                 ),
@@ -468,7 +475,7 @@ Future<void> _editRates(BuildContext context, SaleOrder o) async {
                   child: TextField(
                     controller: ctrls[i.productId],
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'Rate', isDense: true),
+                    decoration: InputDecoration(labelText: factor[i.productId]! > 1 ? 'Rate / ctn' : 'Rate / pc', isDense: true),
                   ),
                 ),
               ]),
@@ -481,8 +488,8 @@ Future<void> _editRates(BuildContext context, SaleOrder o) async {
             onPressed: () async {
               final rates = <String, double>{};
               for (final e in ctrls.entries) {
-                final v = double.tryParse(e.value.text);
-                if (v != null) rates[e.key] = v;
+                final v = double.tryParse(e.value.text.trim());
+                if (v != null) rates[e.key] = v / factor[e.key]!; // stored per piece
               }
               final err = await oc.editRates(o, rates, reason.text);
               if (!c.mounted) return;
@@ -493,4 +500,12 @@ Future<void> _editRates(BuildContext context, SaleOrder o) async {
       ),
     ),
   );
+}
+
+
+/// Line rate text: wholesale per carton, retail per piece.
+String _rl(InventoryController inv, OrderItem i, double perPiece) {
+  final p = inv.product(i.productId);
+  if (p == null) return num2(perPiece);
+  return rateLabel(perPiece, ws: p.isWsRate(i.listRate), piecesPerCarton: p.piecesPerCarton);
 }

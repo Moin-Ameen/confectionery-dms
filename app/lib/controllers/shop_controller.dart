@@ -120,6 +120,22 @@ class ShopController extends BaseController {
     return null;
   }
 
+  /// Save only the GPS point of a shop (standing at the shop). Other shop details are never touched.
+  Future<String?> saveShopLocation(String shopId, double lat, double lng, {double accuracy = 0}) async {
+    final m = db.get(Col.shops, shopId);
+    if (m == null) return 'Shop not found';
+    final s = Shop.fromMap(m);
+    final had = s.lat != null;
+    s.lat = lat;
+    s.lng = lng;
+    await db.put(Col.shops, s.toMap());
+    await log(had ? 'location updated' : 'location saved', 'Shop', refId: s.id,
+        details: '${s.name} (${routeName(s.routeId)}) ${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}'
+            '${accuracy > 0 ? ' ±${accuracy.toStringAsFixed(0)} m' : ''}');
+    changed();
+    return null;
+  }
+
   // ---------------- Own portal (booker / salesman see only their shops) ----------------
   /// null = sees everything (owner, manager, office staff).
   Set<String>? get _myRouteIds {
@@ -195,9 +211,76 @@ class ShopController extends BaseController {
       final oid = toS(r['orderId']);
       if (oid.isEmpty) continue;
       if (approvedOnly && !approvedSlips.contains(toS(r['slipId']))) continue;
-      out[oid] = (out[oid] ?? 0) + toD(r['amount']);
+      out[oid] = (out[oid] ?? 0) + toD(r['amount']) + toD(r['discount']); // early payment discount also clears the bill
     }
     return out;
+  }
+
+  // ---------------- Early payment discount (Business rules) ----------------
+  /// {type: bill | ctn | pct, slabs: [{days, value}]} – bill paid in full within [days] gets [value] off.
+  Map<String, dynamic> get earlyPay => Map<String, dynamic>.from((_general['earlyPay'] as Map?) ?? const {});
+
+  String get earlyPayType {
+    final t = toS(earlyPay['type']);
+    return const ['bill', 'ctn', 'pct'].contains(t) ? t : 'bill';
+  }
+
+  /// Slabs sorted by days (shortest first), only valid ones.
+  List<(int, double)> get earlyPaySlabs {
+    final l = <(int, double)>[
+      for (final e in (earlyPay['slabs'] as List? ?? const []))
+        if (e is Map && toI(e['days']) > 0 && toD(e['value']) > 0) (toI(e['days']), toD(e['value'])),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    return l;
+  }
+
+  Future<void> saveEarlyPay(String type, List<(int, double)> slabs) async {
+    await setRule('earlyPay', {
+      'type': type,
+      'slabs': [for (final s in slabs) {'days': s.$1, 'value': s.$2}],
+    });
+  }
+
+  /// Days since the bill was made (calendar days, bill day = 0).
+  int billAgeDays(SaleOrder o, [DateTime? at]) {
+    final b = o.invoicedAt ?? o.date;
+    final t = at ?? DateTime.now();
+    return DateTime(t.year, t.month, t.day).difference(DateTime(b.year, b.month, b.day)).inDays;
+  }
+
+  /// Early payment discount this bill earns if it is cleared now (0 = none). Never more than the bill.
+  double earlyDiscountFor(SaleOrder o, [DateTime? at]) {
+    if (o.previous || o.invoiceNo <= 0) return 0;
+    final slabs = earlyPaySlabs;
+    if (slabs.isEmpty) return 0;
+    final age = billAgeDays(o, at);
+    (int, double)? hit;
+    for (final s in slabs) {
+      if (age <= s.$1) {
+        hit = s;
+        break;
+      }
+    }
+    if (hit == null) return 0;
+    double d;
+    switch (earlyPayType) {
+      case 'ctn':
+        var ctns = 0.0;
+        for (final i in o.items) {
+          final pm = db.get(Col.products, i.productId);
+          final ppc = pm == null ? 1 : (toI(pm['piecesPerBox']).clamp(1, 1 << 30) * toI(pm['boxesPerCarton']).clamp(1, 1 << 30));
+          ctns += i.qty / ppc;
+        }
+        d = hit.$2 * ctns.floorToDouble(); // full cartons only
+        break;
+      case 'pct':
+        d = o.net * hit.$2 / 100;
+        break;
+      default:
+        d = hit.$2;
+    }
+    d = (d * 100).roundToDouble() / 100;
+    return d > o.net ? o.net : d;
   }
 
   double get defaultCreditLimit => toD(db.get(Col.appSettings, 'general')?['defaultCreditLimit']);
@@ -296,7 +379,7 @@ class ShopController extends BaseController {
     for (final r in db.all(Col.recoveries)) {
       final oid = toS(r['orderId']);
       if (oid.isEmpty) continue;
-      recovered[oid] = (recovered[oid] ?? 0) + toD(r['amount']);
+      recovered[oid] = (recovered[oid] ?? 0) + toD(r['amount']) + toD(r['discount']);
     }
     final out = <PendingBill>[];
     final scoped = isScoped;

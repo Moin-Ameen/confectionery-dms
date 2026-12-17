@@ -66,7 +66,10 @@ class _RecoveryViewState extends State<RecoveryView> {
       subtitle: (b) => '${dateFmt(b.order.invoicedAt ?? b.order.date)} · ${b.ageDays} days old · bill ${num0(b.order.net)}',
     );
     if (bill == null || !mounted) return;
-    final amt = TextEditingController(text: bill.pending.toStringAsFixed(0));
+    // early payment discount (owner's Business rules): bill cleared within the days → less to collect
+    final disc = shops.earlyDiscountFor(bill.order);
+    final withDisc = (bill.pending - disc) < 0 ? 0.0 : bill.pending - disc;
+    final amt = TextEditingController(text: (disc > 0 ? withDisc : bill.pending).toStringAsFixed(0));
     final res = await showModalBottomSheet<double>(
       context: context,
       isScrollControlled: true,
@@ -76,6 +79,23 @@ class _RecoveryViewState extends State<RecoveryView> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('${shop.name} · Bill ${bill.order.invoiceLabel}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
           Text('Khata ${shop.khataNo} · pending ${money(bill.pending)}', style: const TextStyle(color: AppColors.muted)),
+          if (disc > 0) ...[
+            const Gap(10),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: AppColors.green.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
+              child: Row(children: [
+                const Icon(Icons.local_offer_rounded, color: AppColors.green),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                      'Early payment discount ${money(disc)} (bill ${bill.ageDays} days old).\n'
+                      'Collect ${money(withDisc)} and the bill is fully cleared.',
+                      style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.green)),
+                ),
+              ]),
+            ),
+          ],
           const Gap(),
           TextField(
             controller: amt,
@@ -88,7 +108,10 @@ class _RecoveryViewState extends State<RecoveryView> {
           Row(children: [
             Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(c, 0.0), child: const Text('Nil'))),
             const Gap(),
-            Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(c, bill.pending), child: const Text('Full'))),
+            Expanded(
+                child: OutlinedButton(
+                    onPressed: () => Navigator.pop(c, disc > 0 ? withDisc : bill.pending),
+                    child: Text(disc > 0 ? 'Full (–disc)' : 'Full'))),
             const Gap(),
             Expanded(
               child: FilledButton(onPressed: () => Navigator.pop(c, double.tryParse(amt.text) ?? -1), child: const Text('Add')),
@@ -110,7 +133,11 @@ class _RecoveryViewState extends State<RecoveryView> {
       billAmount: bill.pending,
       amount: res,
     );
-    if (mounted) handleResult(context, err, success: 'Added to today\'s slip');
+    final gotDisc = disc > 0 && res + 0.5 < bill.pending && res + disc + 0.5 >= bill.pending;
+    if (mounted) {
+      handleResult(context, err,
+          success: gotDisc ? 'Added – early payment discount ${money(bill.pending - res)} given' : 'Added to today\'s slip');
+    }
   }
 
   @override
@@ -230,6 +257,9 @@ class _RecoveryViewState extends State<RecoveryView> {
             Text(shops.shopName(r.shopId), style: const TextStyle(fontWeight: FontWeight.w600)),
             Text('Khata ${r.khataNo} · bill ${num0(r.billAmount)} · ${timeFmt(r.date)}',
                 style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+            if (r.discount > 0)
+              Text('Early payment discount ${num0(r.discount)}',
+                  style: const TextStyle(fontSize: 12, color: AppColors.green, fontWeight: FontWeight.w600)),
           ]),
         ),
         Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
