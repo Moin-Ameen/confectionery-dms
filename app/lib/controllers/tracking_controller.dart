@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:geolocator/geolocator.dart';
+
 import '../config/app_config.dart';
 import '../models/base_model.dart';
 import '../models/tracking.dart';
@@ -100,8 +102,7 @@ class TrackingController extends BaseController {
       await ping();
     } else {
       _s.onDuty = false;
-      _timer?.cancel();
-      _timer = null;
+      stop();
       await log('duty-off', 'GPS', details: auto ? 'auto (duty timing)' : '');
     }
     notifyListeners();
@@ -116,25 +117,61 @@ class TrackingController extends BaseController {
     Future.delayed(const Duration(seconds: 5), _dutyTick);
   }
 
+  StreamSubscription<Position>? _stream;
+  DateTime? _lastSaved;
+  bool _saving = false;
+
   void _start() {
     _timer?.cancel();
-    _timer = Timer.periodic(AppConfig.gpsInterval, (_) => ping());
+    _stream?.cancel();
+    // 1) location stream with a "Duty ON" notification: keeps recording with screen off / app in background
+    try {
+      _stream = Geolocator.getPositionStream(locationSettings: _gps.trackingSettings(AppConfig.gpsInterval)).listen(
+        (pos) {
+          if (!_s.onDuty || Session.user == null) return;
+          final last = _lastSaved;
+          if (last != null && DateTime.now().difference(last) < AppConfig.gpsInterval - const Duration(seconds: 5)) return;
+          _save(pos.latitude, pos.longitude);
+        },
+        onError: (_) {},
+        cancelOnError: false,
+      );
+    } catch (_) {}
+    // 2) backup: if the stream gave nothing for a while, ask for a point ourselves
+    _timer = Timer.periodic(AppConfig.gpsInterval, (_) {
+      final last = _lastSaved;
+      if (last == null || DateTime.now().difference(last) > AppConfig.gpsInterval * 1.5) ping();
+    });
   }
 
   void stop() {
     _timer?.cancel();
     _timer = null;
+    _stream?.cancel();
+    _stream = null;
   }
 
   Future<void> ping() async {
     if (Session.user == null) return;
     final pos = await _gps.current();
     if (pos == null) return;
-    final cur = LocationPing(id: newId(), userId: Session.userId, lat: pos.latitude, lng: pos.longitude);
-    await db.put(Col.pings, cur.toMap());
-    lastPingAt = DateTime.now();
-    await _checkIdle(cur);
-    notifyListeners();
+    await _save(pos.latitude, pos.longitude);
+  }
+
+  /// Saved on the phone first (works offline); sync sends it to the server when internet is back.
+  Future<void> _save(double lat, double lng) async {
+    if (_saving) return;
+    _saving = true;
+    try {
+      final cur = LocationPing(id: newId(), userId: Session.userId, lat: lat, lng: lng);
+      await db.put(Col.pings, cur.toMap());
+      _lastSaved = DateTime.now();
+      lastPingAt = _lastSaved;
+      await _checkIdle(cur);
+      notifyListeners();
+    } finally {
+      _saving = false;
+    }
   }
 
   // ---------------- Idle alert (20 m / 20 min, not at a shop) ----------------
@@ -293,7 +330,7 @@ class TrackingController extends BaseController {
 
   @override
   void dispose() {
-    _timer?.cancel();
+    stop();
     _dutyTimer?.cancel();
     super.dispose();
   }

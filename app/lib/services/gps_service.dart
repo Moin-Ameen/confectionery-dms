@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
 class GpsService {
@@ -36,6 +37,26 @@ class GpsService {
         return null;
       }
     }
+  }
+
+  /// Settings for duty tracking. On Android a notification ("Duty ON") keeps the app recording the route
+  /// while the phone is locked or the app is in the background – internet is not needed, points are saved
+  /// on the phone and go to the server when the internet comes back.
+  LocationSettings trackingSettings(Duration every) {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return AndroidSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 0,
+        intervalDuration: every,
+        foregroundNotificationConfig: const ForegroundNotificationConfig(
+          notificationTitle: 'Duty ON – route recording',
+          notificationText: 'Cashlify POS saves your location every minute (works without internet)',
+          enableWakeLock: true,
+          setOngoing: true,
+        ),
+      );
+    }
+    return const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 10);
   }
 
   static double distanceMeters(double lat1, double lng1, double lat2, double lng2) =>
