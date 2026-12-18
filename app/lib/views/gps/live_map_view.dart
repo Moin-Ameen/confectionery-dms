@@ -20,12 +20,10 @@ final defaultCenter = LatLng(24.8607, 67.0011); // Karachi
 
 const _ua = 'com.cashlifypos.confectionery_distribution';
 
-/// Street map with road / area names (CARTO Voyager, made for apps). If CARTO does not answer,
-/// tiles come from OpenStreetMap instead so the map is never blank.
+/// Street map with road / area names (Esri World Street Map – free, no API key).
+/// If Esri does not answer, tiles come from OpenStreetMap instead so the map is never blank.
 TileLayer osmTiles() => TileLayer(
-      urlTemplate: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-      subdomains: const ['a', 'b', 'c', 'd'],
-      retinaMode: true,
+      urlTemplate: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
       maxZoom: 20,
       maxNativeZoom: 19,
       fallbackUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
