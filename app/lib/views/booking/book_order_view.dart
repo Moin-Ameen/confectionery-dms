@@ -35,7 +35,7 @@ class _BookOrderViewState extends State<BookOrderView> {
   final Map<String, double> _rates = {}; // productId -> adjusted rate (only when changed)
   String _q = '';
   ProductFilter _filter = ProductFilter();
-  String? _pm; // WS / Retail switch on this screen (null = admin rule)
+  String? _pm = 'rt'; // booker always starts on Retail; the switch moves to Wholesale
 
   double _base(OrderController oc, Product p) => oc.channelPrice(p, channel: 'booking', shopId: _shopId, override: _pm);
   _Unit _unit = _Unit.box;

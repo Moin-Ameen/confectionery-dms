@@ -252,7 +252,6 @@ class _RouteHistoryViewState extends State<RouteHistoryView> {
                 initialCenter: points.isEmpty ? defaultCenter : points.first,
                 initialZoom: points.isEmpty ? 11 : 14,
                 maxZoom: 19,
-              maxZoom: 19,
                 initialCameraFit: points.length > 1
                     ? CameraFit.coordinates(coordinates: points, padding: const EdgeInsets.all(40), maxZoom: 17)
                     : null,
