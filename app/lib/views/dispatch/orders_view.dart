@@ -237,6 +237,7 @@ class OrderDetailView extends StatelessWidget {
     final o = oc.byId(orderId);
     if (o == null) return const Scaffold(body: EmptyState(text: 'Order not found'));
     final cc = shops.creditCheck(o.shopId, o.status == OrderStatus.pending ? o.net : 0);
+    final ctnShop = shops.ctnRates(o.shopId); // wholesale shop → carton rates
     final canApprove = auth.can(Scr.orders, PermAction.approve) && o.status == OrderStatus.pending;
     final me = auth.user!;
     final canEdit = o.status == OrderStatus.pending &&
@@ -306,16 +307,16 @@ class OrderDetailView extends StatelessWidget {
                     Text(inv.productName(i.productId), style: const TextStyle(fontWeight: FontWeight.w600)),
                     Text(
                       '${inv.product(i.productId)?.packLabel(i.qty) ?? i.qty}'
-                      '${i.freeQty > 0 ? ' + ${i.freeQty} free' : ''} @ ${_rl(inv, i, i.rate)}'
+                      '${i.freeQty > 0 ? ' + ${i.freeQty} free' : ''} @ ${_rl(inv, ctnShop, i, i.rate)}'
                       '${i.discountPct > 0 ? ' · ${num2(i.discountPct)}% off' : ''}',
                       style: const TextStyle(fontSize: 12, color: AppColors.muted),
                     ),
                     if (i.rateChanged)
                       Text(
                         i.rate < i.listRate
-                            ? 'Price ${_rl(inv, i, i.listRate)} − discount ${_rl(inv, i, i.listRate - i.rate)} = ${_rl(inv, i, i.rate)} '
+                            ? 'Price ${_rl(inv, ctnShop, i, i.listRate)} − discount ${_rl(inv, ctnShop, i, i.listRate - i.rate)} = ${_rl(inv, ctnShop, i, i.rate)} '
                                 '(saved ${num0((i.listRate - i.rate) * i.qty)})'
-                            : 'Price ${_rl(inv, i, i.listRate)} + ${_rl(inv, i, i.rate - i.listRate)} = ${_rl(inv, i, i.rate)} (above price)',
+                            : 'Price ${_rl(inv, ctnShop, i, i.listRate)} + ${_rl(inv, ctnShop, i, i.rate - i.listRate)} = ${_rl(inv, ctnShop, i, i.rate)} (above price)',
                         style: const TextStyle(fontSize: 12, color: AppColors.purple, fontWeight: FontWeight.w600),
                       ),
                   ]),
@@ -434,10 +435,11 @@ class OrderDetailView extends StatelessWidget {
 Future<void> _editRates(BuildContext context, SaleOrder o) async {
   final inv = context.read<InventoryController>();
   final oc = context.read<OrderController>();
-  // wholesale lines are edited per CARTON, retail per piece
+  // wholesale shop: rates edited per CARTON; retail shop: per piece
+  final ctnShop = context.read<ShopController>().ctnRates(o.shopId);
   double f(OrderItem i) {
     final p = inv.product(i.productId);
-    return p != null && p.ctnPriced && p.isWsRate(i.listRate) ? p.piecesPerCarton.toDouble() : 1.0;
+    return p != null && p.ctnPriced && ctnShop ? p.piecesPerCarton.toDouble() : 1.0;
   }
 
   final ctrls = {for (final i in o.items) i.productId: TextEditingController(text: num3(i.rate * f(i)).replaceAll(',', ''))};
@@ -466,7 +468,7 @@ Future<void> _editRates(BuildContext context, SaleOrder o) async {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(inv.productName(i.productId), style: const TextStyle(fontWeight: FontWeight.w600)),
-                    Text('${inv.product(i.productId)?.packLabel(i.qty) ?? i.qty} · price ${_rl(inv, i, i.listRate)}',
+                    Text('${inv.product(i.productId)?.packLabel(i.qty) ?? i.qty} · price ${_rl(inv, ctnShop, i, i.listRate)}',
                         style: const TextStyle(fontSize: 11, color: AppColors.muted)),
                   ]),
                 ),
@@ -504,8 +506,8 @@ Future<void> _editRates(BuildContext context, SaleOrder o) async {
 
 
 /// Line rate text: wholesale per carton, retail per piece.
-String _rl(InventoryController inv, OrderItem i, double perPiece) {
+String _rl(InventoryController inv, bool ctnShop, OrderItem i, double perPiece) {
   final p = inv.product(i.productId);
   if (p == null) return num2(perPiece);
-  return rateLabel(perPiece, ws: p.isWsRate(i.listRate), piecesPerCarton: p.piecesPerCarton);
+  return rateLabel(perPiece, ws: ctnShop, piecesPerCarton: p.piecesPerCarton);
 }

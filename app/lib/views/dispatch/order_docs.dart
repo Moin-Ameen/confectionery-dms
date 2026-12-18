@@ -28,10 +28,12 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
   final hasScheme = o.items.any((i) => i.discountPct > 0);
   final detail = s.showDiscountDetails && (rateChanged || hasScheme);
   // wholesale rates are shown per carton ("155.697/ctn"), retail per piece
+  // wholesale shop → per carton, retail shop / walk-in → per piece
+  final ctnShop = shops.ctnRates(o.shopId);
   String rt(OrderItem i, double perPiece) {
     final p = inv.product(i.productId);
     if (p == null) return num2(perPiece);
-    return rateLabel(perPiece, ws: p.isWsRate(i.listRate), piecesPerCarton: p.piecesPerCarton);
+    return rateLabel(perPiece, ws: ctnShop, piecesPerCarton: p.piecesPerCarton);
   }
 
   String discCell(OrderItem i) {

@@ -18,16 +18,45 @@ import 'route_history_view.dart';
 
 final defaultCenter = LatLng(24.8607, 67.0011); // Karachi
 
+const _ua = 'com.cashlifypos.confectionery_distribution';
+
+/// Street map with road / area names (CARTO Voyager, made for apps). If CARTO does not answer,
+/// tiles come from OpenStreetMap instead so the map is never blank.
 TileLayer osmTiles() => TileLayer(
-      urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-      userAgentPackageName: 'com.cashlifypos.confectionery_distribution',
+      urlTemplate: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+      subdomains: const ['a', 'b', 'c', 'd'],
+      retinaMode: true,
+      maxZoom: 20,
+      maxNativeZoom: 19,
+      fallbackUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      userAgentPackageName: _ua,
     );
 
-/// Free Esri World Imagery (satellite) tiles.
-TileLayer satelliteTiles() => TileLayer(
-      urlTemplate: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-      userAgentPackageName: 'com.cashlifypos.confectionery_distribution',
-    );
+/// Satellite with road and place names on top (Esri World Imagery + reference layers).
+List<Widget> satelliteLayers() => [
+      TileLayer(
+        urlTemplate: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        maxZoom: 20,
+        maxNativeZoom: 19,
+        userAgentPackageName: _ua,
+      ),
+      TileLayer(
+        urlTemplate: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
+        maxZoom: 20,
+        maxNativeZoom: 19,
+        userAgentPackageName: _ua,
+      ),
+      TileLayer(
+        urlTemplate:
+            'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+        maxZoom: 20,
+        maxNativeZoom: 19,
+        userAgentPackageName: _ua,
+      ),
+    ];
+
+/// Map tiles for a screen: street map, or satellite + names.
+List<Widget> mapTiles(bool satellite) => satellite ? satelliteLayers() : [osmTiles()];
 
 String agoText(DateTime t) {
   final d = DateTime.now().difference(t);
@@ -97,9 +126,9 @@ class _LiveMapViewState extends State<LiveMapView> {
           flex: 3,
           child: FlutterMap(
             mapController: _map,
-            options: MapOptions(initialCenter: center, initialZoom: 12),
+            options: MapOptions(initialCenter: center, initialZoom: 12, maxZoom: 19),
             children: [
-              _satellite ? satelliteTiles() : osmTiles(),
+              ...mapTiles(_satellite),
               if (_showShops)
                 MarkerLayer(markers: [
                   for (final s in shops.activeShops.where((s) => s.lat != null))

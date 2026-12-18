@@ -251,12 +251,14 @@ class _RouteHistoryViewState extends State<RouteHistoryView> {
               options: MapOptions(
                 initialCenter: points.isEmpty ? defaultCenter : points.first,
                 initialZoom: points.isEmpty ? 11 : 14,
+                maxZoom: 19,
+              maxZoom: 19,
                 initialCameraFit: points.length > 1
                     ? CameraFit.coordinates(coordinates: points, padding: const EdgeInsets.all(40), maxZoom: 17)
                     : null,
               ),
               children: [
-                _satellite ? satelliteTiles() : osmTiles(),
+                ...mapTiles(_satellite),
                 if (line.length > 1)
                   PolylineLayer(polylines: [
                     Polyline(points: line, strokeWidth: 6, color: Colors.white.withValues(alpha: 0.8)),

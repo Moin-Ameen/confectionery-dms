@@ -53,6 +53,9 @@ class _CounterSaleViewState extends State<CounterSaleView> {
   bool _busy = false;
 
   bool get _van => widget.vanTripId.isNotEmpty;
+
+  /// Wholesale shop → carton rates; retail shop / walk-in → per piece.
+  bool get _ctnShop => !_walkIn && _shop != null && context.read<ShopController>().ctnRates(_shop!.id);
   String get _channel => _van ? 'van' : 'counter';
 
   /// Stock this screen sells from: the van, or the warehouse.
@@ -195,8 +198,8 @@ class _CounterSaleViewState extends State<CounterSaleView> {
     final p = l.p;
     final def = _defaultRate(p);
     // wholesale is typed per CARTON, retail per piece
-    final ws = p.isWsRate(def);
-    final f = ws && p.ctnPriced ? p.piecesPerCarton.toDouble() : 1.0;
+    // wholesale shop types the rate per carton; retail shop / walk-in per piece
+    final f = _ctnShop && p.ctnPriced ? p.piecesPerCarton.toDouble() : 1.0;
     final v = await promptText(
         context,
         'Rate for ${p.name} ${f > 1 ? 'per carton' : 'per piece'} '
@@ -291,7 +294,7 @@ class _CounterSaleViewState extends State<CounterSaleView> {
                                   set(() {});
                                 },
                                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                  Text('@ ${rateLabel(rate, ws: l.p.isWsRate(_defaultRate(l.p)), piecesPerCarton: l.p.piecesPerCarton)}',
+                                  Text('@ ${rateLabel(rate, ws: _ctnShop, piecesPerCarton: l.p.piecesPerCarton)}',
                                       style: TextStyle(fontSize: 13, color: l.rate != null ? AppColors.amber : AppColors.muted)),
                                   const SizedBox(width: 4),
                                   const Icon(Icons.edit_rounded, size: 14, color: AppColors.muted),
@@ -463,6 +466,7 @@ class _CounterSaleViewState extends State<CounterSaleView> {
                           stock: _stockOf(p),
                           qty: _qtyOf(p),
                           rate: _cart.where((l) => l.p.id == p.id).map((l) => l.rate).firstOrNull ?? _defaultRate(p),
+                          ctnShop: _ctnShop,
                           onAdd: () => _add(p),
                           onQty: (v) => _setQty(p, v),
                           onPhoto: canPhoto && p.imageId.isEmpty ? () => _addPhoto(p) : null,
@@ -672,6 +676,7 @@ class _ProductCard extends StatelessWidget {
   final int stock;
   final int qty;
   final double rate;
+  final bool ctnShop; // wholesale shop → rate per carton
   final VoidCallback onAdd;
   final ValueChanged<int> onQty;
   final VoidCallback? onPhoto;
@@ -680,6 +685,7 @@ class _ProductCard extends StatelessWidget {
     required this.stock,
     required this.qty,
     required this.rate,
+    this.ctnShop = false,
     required this.onAdd,
     required this.onQty,
     this.onPhoto,
@@ -771,7 +777,7 @@ class _ProductCard extends StatelessWidget {
                             child: FittedBox(
                               alignment: Alignment.centerLeft,
                               fit: BoxFit.scaleDown,
-                              child: Text('${AppConfig.currency} ${rateLabel(rate, ws: p.isWsRate(rate), piecesPerCarton: p.piecesPerCarton)}',
+                              child: Text('${AppConfig.currency} ${rateLabel(rate, ws: ctnShop, piecesPerCarton: p.piecesPerCarton)}',
                                   style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.navy)),
                             ),
                           ),

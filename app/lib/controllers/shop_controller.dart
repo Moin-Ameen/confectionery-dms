@@ -54,6 +54,13 @@ class ShopController extends BaseController {
 
   String routeName(String id) => route(id)?.name ?? '-';
 
+  /// Wholesale shops buy in cartons → rates are shown per carton. Retail shops & walk-in see per piece.
+  bool ctnRates(String shopId) {
+    if (shopId.isEmpty || shopId == 'walk-in') return false;
+    final s = shop(shopId);
+    return s != null && !s.isRetail;
+  }
+
   Future<String?> saveRoute(RouteModel r, {bool isNew = false}) async {
     if (r.name.trim().isEmpty) return 'Route name is required';
     await db.put(Col.routes, r.toMap());

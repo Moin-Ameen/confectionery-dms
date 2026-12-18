@@ -95,7 +95,7 @@ class GpsAlertsView extends StatelessWidget {
           ),
           Expanded(
             child: FlutterMap(
-              options: MapOptions(initialCenter: LatLng(a.lat, a.lng), initialZoom: 17),
+              options: MapOptions(initialCenter: LatLng(a.lat, a.lng), initialZoom: 17, maxZoom: 19),
               children: [
                 osmTiles(),
                 CircleLayer(circles: [

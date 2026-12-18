@@ -240,7 +240,7 @@ class _DeliveryEditViewState extends State<DeliveryEditView> {
                         )),
                     Text(
                       'Invoiced ${inv.product(i.productId)?.packLabel(i.qty) ?? i.qty}'
-                      '${i.freeQty > 0 ? ' + ${i.freeQty} free' : ''} @ ${rateLabel(i.rate, ws: inv.product(i.productId)?.isWsRate(i.listRate) ?? false, piecesPerCarton: inv.product(i.productId)?.piecesPerCarton ?? 1)}',
+                      '${i.freeQty > 0 ? ' + ${i.freeQty} free' : ''} @ ${rateLabel(i.rate, ws: shops.ctnRates(o.shopId), piecesPerCarton: inv.product(i.productId)?.piecesPerCarton ?? 1)}',
                       style: const TextStyle(fontSize: 12, color: AppColors.muted),
                     ),
                     if ((_qty[i.productId] ?? i.qty) != i.qty)

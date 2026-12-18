@@ -94,12 +94,13 @@ class _ShopsMapViewState extends State<ShopsMapView> {
             options: MapOptions(
               initialCenter: points.isEmpty ? defaultCenter : points.first,
               initialZoom: points.isEmpty ? 11 : 14,
+              maxZoom: 19,
               initialCameraFit: points.length > 1
                   ? CameraFit.coordinates(coordinates: points, padding: const EdgeInsets.all(40), maxZoom: 17)
                   : null,
             ),
             children: [
-              _satellite ? satelliteTiles() : osmTiles(),
+              ...mapTiles(_satellite),
               MarkerLayer(markers: [
                 for (final s in located)
                   Marker(

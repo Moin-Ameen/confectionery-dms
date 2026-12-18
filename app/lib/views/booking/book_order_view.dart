@@ -265,7 +265,7 @@ class _BookOrderViewState extends State<BookOrderView> {
                                     set(() {});
                                   },
                                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                    Text('${p.packLabel(i.qty)}${i.freeQty > 0 ? ' + ${i.freeQty} free' : ''} @ ${rateLabel(i.rate, ws: p.isWsRate(i.listRate), piecesPerCarton: p.piecesPerCarton)}',
+                                    Text('${p.packLabel(i.qty)}${i.freeQty > 0 ? ' + ${i.freeQty} free' : ''} @ ${rateLabel(i.rate, ws: context.read<ShopController>().ctnRates(_shopId), piecesPerCarton: p.piecesPerCarton)}',
                                         style: TextStyle(fontSize: 12, color: i.rateChanged ? AppColors.purple : AppColors.muted)),
                                     const SizedBox(width: 4),
                                     const Icon(Icons.edit_rounded, size: 13, color: AppColors.muted),
@@ -480,6 +480,7 @@ class _BookOrderViewState extends State<BookOrderView> {
                       step: _step(p),
                       rate: _rates[p.id] ?? _base(oc, p),
                       priceLabel: retailNow && p.rp > 0 ? 'Retail' : 'WS',
+                      ctnRate: context.read<ShopController>().ctnRates(_shopId),
                       rateChanged: _rates.containsKey(p.id),
                       amount: q > 0 ? oc.buildItem(p, q, rate: _rates[p.id], base: _base(oc, p)).amount : 0,
                       schemeText: _schemeText(p, shops),
@@ -560,7 +561,8 @@ class _BookOrderViewState extends State<BookOrderView> {
     final current = _rates[p.id] ?? base;
     // wholesale is typed per CARTON, retail per piece
     final ws = !(oc.useRetail(channel: 'booking', shopId: _shopId, override: _pm) && p.rp > 0);
-    final f = ws && p.ctnPriced ? p.piecesPerCarton.toDouble() : 1.0;
+    // wholesale shop types the rate per carton, retail shop per piece
+    final f = context.read<ShopController>().ctnRates(_shopId) && p.ctnPriced ? p.piecesPerCarton.toDouble() : 1.0;
     final unit = f > 1 ? ' per carton' : ' per piece';
     final v = await promptText(
       context,
@@ -604,6 +606,7 @@ class _BookCard extends StatelessWidget {
   final double rate;
   final bool rateChanged;
   final String priceLabel;
+  final bool ctnRate; // wholesale shop → show rate per carton
   final double amount;
   final String schemeText; // '' = no scheme
   final ValueChanged<int> onQty;
@@ -617,6 +620,7 @@ class _BookCard extends StatelessWidget {
     required this.rate,
     required this.rateChanged,
     this.priceLabel = 'WS',
+    this.ctnRate = false,
     required this.amount,
     required this.schemeText,
     required this.onQty,
@@ -679,8 +683,8 @@ class _BookCard extends StatelessWidget {
                     Flexible(
                       child: Text(
                           rateChanged
-                              ? 'Rate ${rateLabel(rate, ws: priceLabel == 'WS', piecesPerCarton: product.piecesPerCarton)}'
-                              : '$priceLabel ${rateLabel(rate, ws: priceLabel == 'WS', piecesPerCarton: product.piecesPerCarton)}',
+                              ? 'Rate ${rateLabel(rate, ws: ctnRate, piecesPerCarton: product.piecesPerCarton)}'
+                              : '$priceLabel ${rateLabel(rate, ws: ctnRate, piecesPerCarton: product.piecesPerCarton)}',
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                               fontSize: 12, fontWeight: FontWeight.w700, color: rateChanged ? AppColors.purple : AppColors.navy)),
