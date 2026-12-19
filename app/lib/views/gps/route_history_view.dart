@@ -503,7 +503,7 @@ class _RouteHistoryViewState extends State<RouteHistoryView> {
                     ),
                   const Gap(4),
                   Center(
-                    child: Text('Map © Esri / OpenStreetMap · route © OSRM · ${AppConfig.poweredBy}',
+                    child: Text('Map © OpenStreetMap / Esri · route © OSRM · ${AppConfig.poweredBy}',
                         style: const TextStyle(fontSize: 10, color: AppColors.muted)),
                   ),
                 ]),

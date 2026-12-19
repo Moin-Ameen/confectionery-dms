@@ -20,35 +20,37 @@ final defaultCenter = LatLng(24.8607, 67.0011); // Karachi
 
 const _ua = 'com.cashlifypos.confectionery_distribution';
 
-/// Street map with road / area names (Esri World Street Map – free, no API key).
-/// If Esri does not answer, tiles come from OpenStreetMap instead so the map is never blank.
+/// Street map: OpenStreetMap (full detail down to street level everywhere, incl. small towns).
+/// If OpenStreetMap refuses, Esri World Street Map is used instead.
 TileLayer osmTiles() => TileLayer(
-      urlTemplate: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+      urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
       maxZoom: 20,
       maxNativeZoom: 19,
-      fallbackUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      fallbackUrl: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
       userAgentPackageName: _ua,
     );
 
 /// Satellite with road and place names on top (Esri World Imagery + reference layers).
+/// Esri has no close-up photos / labels for every town, so deeper zooms re-use (enlarge) the
+/// last level that exists instead of showing "Map data not yet available".
 List<Widget> satelliteLayers() => [
       TileLayer(
         urlTemplate: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
         maxZoom: 20,
-        maxNativeZoom: 19,
+        maxNativeZoom: 17,
         userAgentPackageName: _ua,
       ),
       TileLayer(
         urlTemplate: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
         maxZoom: 20,
-        maxNativeZoom: 19,
+        maxNativeZoom: 16,
         userAgentPackageName: _ua,
       ),
       TileLayer(
         urlTemplate:
             'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
         maxZoom: 20,
-        maxNativeZoom: 19,
+        maxNativeZoom: 16,
         userAgentPackageName: _ua,
       ),
     ];
