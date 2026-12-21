@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 
 import '../../config/app_config.dart';
+import '../../services/google_tiles.dart';
 import '../../controllers/shop_controller.dart';
 import '../../controllers/sync_controller.dart';
 import '../../controllers/tracking_controller.dart';
@@ -55,8 +56,21 @@ List<Widget> satelliteLayers() => [
       ),
     ];
 
-/// Map tiles for a screen: street map, or satellite + names.
-List<Widget> mapTiles(bool satellite) => satellite ? satelliteLayers() : [osmTiles()];
+/// Map tiles for a screen: Google Maps when the app has a Google key (best roads & names everywhere),
+/// otherwise OpenStreetMap street map / Esri satellite. Switches to Google by itself once its session is ready.
+List<Widget> mapTiles(bool satellite) => [
+      ValueListenableBuilder<int>(
+        valueListenable: GoogleTiles.instance.ready,
+        builder: (_, __, ___) {
+          final g = satellite ? GoogleTiles.instance.satellite() : GoogleTiles.instance.road();
+          if (g != null) return g;
+          return satellite ? Stack(fit: StackFit.expand, children: satelliteLayers()) : osmTiles();
+        },
+      ),
+    ];
+
+/// Small credit line required by the map providers.
+String get mapCredit => GoogleTiles.instance.roadReady ? 'Map data ©Google' : 'Map © OpenStreetMap / Esri';
 
 String agoText(DateTime t) {
   final d = DateTime.now().difference(t);

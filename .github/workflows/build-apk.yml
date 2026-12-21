@@ -80,9 +80,12 @@ jobs:
       - name: Build release APK
         id: build
         if: steps.analyze.outputs.code == '0'
+        env:
+          GMAPS_KEY: ${{ secrets.GMAPS_KEY }}
         run: |
           set +e
-          flutter build apk --release --build-number=${{ github.run_number }} --build-name=1.0.${{ github.run_number }} > ../ci-build.txt 2>&1
+          # Google Maps key (GitHub secret GMAPS_KEY); empty = app uses OpenStreetMap/Esri
+          flutter build apk --release --build-number=${{ github.run_number }} --build-name=1.0.${{ github.run_number }} --dart-define=GMAPS_KEY="$GMAPS_KEY" > ../ci-build.txt 2>&1
           echo "code=$?" >> "$GITHUB_OUTPUT"
           tail -n 200 ../ci-build.txt
 

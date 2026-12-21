@@ -11,6 +11,7 @@ import 'accounts_controller.dart';
 import 'base_controller.dart';
 import 'inventory_controller.dart';
 import 'shop_controller.dart';
+import '../services/gps_service.dart';
 import 'tracking_controller.dart';
 
 /// Order flow:
@@ -282,9 +283,12 @@ class OrderController extends BaseController {
     String notes = '',
     bool requestOverride = false,
     bool allowDuplicate = false,
+    String forBookerId = '', // office books on behalf of a booker: order & bill go in the booker's name
   }) async {
     final lines = items.where((i) => i.qty > 0).toList();
     if (shopId.isEmpty) return 'Select a shop';
+    final onBehalf = forBookerId.isNotEmpty && forBookerId != Session.userId;
+    if (onBehalf && (Session.user?.role.isField ?? true)) return 'Only the office can book for another booker';
     if (lines.isEmpty) return 'Add at least one item';
     final shop = shops.shop(shopId);
     if (shop == null) return 'Shop not found';
@@ -303,7 +307,7 @@ class OrderController extends BaseController {
       id: newId(),
       no: db.nextNo(Col.orders),
       shopId: shopId,
-      bookerId: Session.userId,
+      bookerId: onBehalf ? forBookerId : Session.userId,
       routeId: shop.routeId,
       items: lines,
       bookedItems: lines.map((e) => e.copy()).toList(),
@@ -326,17 +330,34 @@ class OrderController extends BaseController {
     } else if (cc.exceeds || bookerOver) {
       o.creditHold = true;
     }
-    o.addEvent('booked', Session.userId,
-        o.creditHold ? (bookerOver && !cc.exceeds ? 'Booker credit limit crossed – override requested' : 'Credit limit crossed – override requested') : '');
+    final whoName = me?.name ?? '';
+    o.addEvent(
+        'booked',
+        o.bookerId,
+        [
+          if (onBehalf) 'Entered by $whoName for the booker',
+          if (o.creditHold) bookerOver && !cc.exceeds ? 'Booker credit limit crossed – override requested' : 'Credit limit crossed – override requested',
+        ].join(' · '));
     if (direct) o.addEvent('approved', Session.userId, o.creditOverridden ? 'Direct approval (credit limit override)' : 'Direct approval');
-    final loc = await tracking.checkIn(PingKind.orderCheckIn, o.id, 'Order #${o.no} – ${shop.name}');
+    // office entry for a booker: the office is not at the shop → no GPS check-in
+    final loc = onBehalf ? null : await tracking.checkIn(PingKind.orderCheckIn, o.id, 'Order #${o.no} – ${shop.name}');
     if (loc != null) {
       o.lat = loc.$1;
       o.lng = loc.$2;
+      if (Session.isField) {
+        if (shop.lat == null) {
+          // first visit: this is where the shop is
+          await shops.saveShopLocation(shop.id, loc.$1, loc.$2);
+          o.addEvent('note', Session.userId, 'Shop location saved on first visit');
+        } else {
+          final d = GpsService.distanceMeters(loc.$1, loc.$2, shop.lat!, shop.lng!);
+          if (d > 200) o.addEvent('note', Session.userId, 'Booked ${d.toStringAsFixed(0)} m away from the shop');
+        }
+      }
     }
     await db.put(Col.orders, o.toMap());
     await log('created', 'Order', refId: o.id,
-        details: '#${o.no} ${shop.name} ${_money(o.net)}'
+        details: '#${o.no} ${shop.name} ${_money(o.net)}${onBehalf ? ' for booker ${toS(db.get(Col.users, o.bookerId)?['name'])}' : ''}'
             '${direct ? ' (direct approval)' : ''}'
             '${o.creditHold ? ' (credit limit crossed – override requested)' : ''}'
             '${o.rateChanged ? ' (rates changed)' : ''}');

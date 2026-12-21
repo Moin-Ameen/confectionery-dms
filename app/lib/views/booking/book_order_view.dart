@@ -7,11 +7,13 @@ import '../../controllers/auth_controller.dart';
 import '../../controllers/inventory_controller.dart';
 import '../../controllers/order_controller.dart';
 import '../../controllers/shop_controller.dart';
+import '../../controllers/tracking_controller.dart';
 import '../../models/order.dart';
 import '../../models/product.dart';
 import '../../models/shop.dart';
 import '../../models/user.dart';
 import '../shell/shell_page.dart';
+import '../widgets/booker_picker.dart';
 import '../widgets/common.dart';
 import '../widgets/product_filter.dart';
 import '../widgets/product_image.dart';
@@ -35,6 +37,7 @@ class _BookOrderViewState extends State<BookOrderView> {
   final Map<String, double> _rates = {}; // productId -> adjusted rate (only when changed)
   String _q = '';
   ProductFilter _filter = ProductFilter();
+  String _forBooker = ''; // office only: book in this booker's name
   String? _pm = 'rt'; // booker always starts on Retail; the switch moves to Wholesale
 
   double _base(OrderController oc, Product p) => oc.channelPrice(p, channel: 'booking', shopId: _shopId, override: _pm);
@@ -99,12 +102,32 @@ class _BookOrderViewState extends State<BookOrderView> {
       showSnack(context, 'Add at least one item', error: true);
       return;
     }
+    // booker far from the saved shop location → warn before booking
+    final me = context.read<AuthController>().user!;
+    final shop = shops.shop(_shopId);
+    if (widget.editOrder == null && me.role.isField && shop?.lat != null) {
+      setState(() => _saving = true);
+      final d = await context.read<TrackingController>().distanceTo(shop!.lat!, shop.lng!);
+      if (!mounted) return;
+      setState(() => _saving = false);
+      if (d != null && d > 200) {
+        final go = await confirmDialog(
+          context,
+          'You are away from the shop',
+          'You are about ${d.toStringAsFixed(0)} m away from ${shop.name}.\n'
+              'Orders should be booked at the shop. Book anyway? (Admin will see the distance.)',
+          ok: 'Book anyway',
+          color: AppColors.amber,
+        );
+        if (!go || !mounted) return;
+      }
+    }
     setState(() => _saving = true);
     String? err;
     if (widget.editOrder != null) {
       err = await oc.updatePending(widget.editOrder!, items, notes: _notes.text.trim());
     } else {
-      err = await oc.book(shopId: _shopId, items: items, notes: _notes.text.trim());
+      err = await oc.book(shopId: _shopId, items: items, notes: _notes.text.trim(), forBookerId: _forBooker);
       if (err != null && err.startsWith('DUPLICATE:') && mounted) {
         final again = await confirmDialog(
           context,
@@ -118,7 +141,7 @@ class _BookOrderViewState extends State<BookOrderView> {
           setState(() => _saving = false);
           return;
         }
-        err = await oc.book(shopId: _shopId, items: items, notes: _notes.text.trim(), allowDuplicate: true);
+        err = await oc.book(shopId: _shopId, items: items, notes: _notes.text.trim(), allowDuplicate: true, forBookerId: _forBooker);
       }
       if (err == 'CREDIT_LIMIT' && mounted) {
         final cc = shops.creditCheck(_shopId, items.fold(0.0, (s, i) => s + i.amount));
@@ -134,7 +157,7 @@ class _BookOrderViewState extends State<BookOrderView> {
           setState(() => _saving = false);
           return;
         }
-        err = await oc.book(shopId: _shopId, items: items, notes: _notes.text.trim(), requestOverride: true, allowDuplicate: true);
+        err = await oc.book(shopId: _shopId, items: items, notes: _notes.text.trim(), requestOverride: true, allowDuplicate: true, forBookerId: _forBooker);
       }
       if (err == 'BOOKER_LIMIT' && mounted) {
         final me = context.read<AuthController>().user!;
@@ -152,7 +175,7 @@ class _BookOrderViewState extends State<BookOrderView> {
           setState(() => _saving = false);
           return;
         }
-        err = await oc.book(shopId: _shopId, items: items, notes: _notes.text.trim(), requestOverride: true, allowDuplicate: true);
+        err = await oc.book(shopId: _shopId, items: items, notes: _notes.text.trim(), requestOverride: true, allowDuplicate: true, forBookerId: _forBooker);
       }
     }
     if (!mounted) return;
@@ -368,6 +391,22 @@ class _BookOrderViewState extends State<BookOrderView> {
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
           child: Column(children: [
+            // office can book in a booker's name – order & bill go to that booker as if he booked it
+            if (widget.editOrder == null && !context.read<AuthController>().user!.role.isField)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(children: [
+                  const Text('Book for:', style: TextStyle(fontWeight: FontWeight.w600)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: BookerFilterButton(
+                      value: _forBooker.isEmpty ? null : _forBooker,
+                      allLabel: 'Myself (office)',
+                      onChanged: (v) => setState(() => _forBooker = v ?? ''),
+                    ),
+                  ),
+                ]),
+              ),
             AppCard(
               padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
               onTap: widget.editOrder != null ? null : () => _pickShop(shops),

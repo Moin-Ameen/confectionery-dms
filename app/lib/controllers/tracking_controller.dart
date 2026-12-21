@@ -137,10 +137,10 @@ class TrackingController extends BaseController {
         cancelOnError: false,
       );
     } catch (_) {}
-    // 2) backup: if the stream gave nothing for a while, ask for a point ourselves
+    // 2) heartbeat: while standing still the stream is quiet (saves battery) → one reading every 4 minutes
     _timer = Timer.periodic(AppConfig.gpsInterval, (_) {
       final last = _lastSaved;
-      if (last == null || DateTime.now().difference(last) > AppConfig.gpsInterval * 1.5) ping();
+      if (last == null || DateTime.now().difference(last) >= const Duration(minutes: 4)) ping();
     });
   }
 
@@ -289,6 +289,13 @@ class TrackingController extends BaseController {
   }
 
   List<LocationPing> get pings => db.all(Col.pings).map(LocationPing.fromMap).toList();
+
+  /// Metres from the phone to a point right now (null = no GPS).
+  Future<double?> distanceTo(double lat, double lng) async {
+    final pos = await _gps.current();
+    if (pos == null) return null;
+    return GpsService.distanceMeters(pos.latitude, pos.longitude, lat, lng);
+  }
 
   /// Latest known position of each user (for the live map).
   Map<String, LocationPing> latestByUser() {

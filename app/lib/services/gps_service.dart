@@ -46,7 +46,7 @@ class GpsService {
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 0,
+        distanceFilter: 20, // battery: no new reading while standing still (heartbeat comes from the timer)
         intervalDuration: every,
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: 'Duty ON – route recording',

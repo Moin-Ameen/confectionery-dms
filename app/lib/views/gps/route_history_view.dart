@@ -68,6 +68,7 @@ class _RouteHistoryViewState extends State<RouteHistoryView> {
 
   final Map<String, List<LatLng>> _roadCache = {};
   final Set<String> _roadLoading = {};
+  final Set<String> _roadFailed = {}; // router not reachable → GPS line only, no spinner
 
   static const stopRadius = 60.0; // m – readings closer than this are one stop
   static const shopRadius = 100.0; // m – a saved shop within this is named at the stop
@@ -81,12 +82,13 @@ class _RouteHistoryViewState extends State<RouteHistoryView> {
     _days = DateTimeRange(start: t, end: t);
   }
 
-  List<LocationPing> _path(TrackingController tracking) {
+  List<LocationPing> _path(TrackingController tracking, [String? userId]) {
+    final who = userId ?? _user;
     final from = DateTime(_days.start.year, _days.start.month, _days.start.day);
     final to = DateTime(_days.end.year, _days.end.month, _days.end.day).add(const Duration(days: 1));
     final fm = _from.hour * 60 + _from.minute, tm = _to.hour * 60 + _to.minute;
     return tracking.pings.where((p) {
-      if (p.userId != _user || p.time.isBefore(from) || !p.time.isBefore(to)) return false;
+      if (p.userId != who || p.time.isBefore(from) || !p.time.isBefore(to)) return false;
       final m = p.time.hour * 60 + p.time.minute;
       return m >= fm && m <= tm;
     }).toList()
@@ -149,7 +151,7 @@ class _RouteHistoryViewState extends State<RouteHistoryView> {
 
   /// Road-following line from the free OSRM router (straight lines when offline).
   void _loadRoad(String key, List<LatLng> pts) {
-    if (_roadCache.containsKey(key) || _roadLoading.contains(key) || pts.length < 2) return;
+    if (_roadCache.containsKey(key) || _roadLoading.contains(key) || _roadFailed.contains(key) || pts.length < 2) return;
     _roadLoading.add(key);
     final step = (pts.length / 90).ceil().clamp(1, 1 << 20);
     final sample = <LatLng>[for (var k = 0; k < pts.length; k += step) pts[k]];
@@ -159,14 +161,16 @@ class _RouteHistoryViewState extends State<RouteHistoryView> {
         .get(Uri.parse('https://router.project-osrm.org/route/v1/driving/$coords?overview=full&geometries=geojson'))
         .timeout(const Duration(seconds: 20))
         .then((res) {
-      if (res.statusCode != 200) return;
+      if (res.statusCode != 200) throw 'router ${res.statusCode}';
       final b = jsonDecode(res.body) as Map<String, dynamic>;
       final routes = b['routes'] as List?;
-      if (routes == null || routes.isEmpty) return;
+      if (routes == null || routes.isEmpty) throw 'no route';
       final c = ((routes.first as Map)['geometry'] as Map)['coordinates'] as List;
       final line = [for (final e in c) LatLng((e[1] as num).toDouble(), (e[0] as num).toDouble())];
       if (mounted && line.length > 1) setState(() => _roadCache[key] = line);
-    }).catchError((_) {}).whenComplete(() => _roadLoading.remove(key));
+    }).catchError((_) {
+      if (mounted) setState(() => _roadFailed.add(key));
+    }).whenComplete(() => _roadLoading.remove(key));
   }
 
   String _dur(Duration d) => d.inHours > 0 ? '${d.inHours}h ${d.inMinutes % 60}m' : '${d.inMinutes} min';
@@ -279,6 +283,8 @@ class _RouteHistoryViewState extends State<RouteHistoryView> {
             icon: Icon(_filters ? Icons.filter_alt_off_rounded : Icons.filter_alt_rounded),
             onPressed: () => setState(() => _filters = !_filters),
           ),
+          if (!me.role.isField)
+            IconButton(tooltip: 'All bookers summary', icon: const Icon(Icons.leaderboard_rounded), onPressed: () => _summary(context)),
           if (me.role.isAdminLevel)
             IconButton(tooltip: 'Starting point', icon: const Icon(Icons.warehouse_rounded), onPressed: () => _setDepot(context)),
           IconButton(tooltip: 'Legend & details', icon: const Icon(Icons.info_outline_rounded), onPressed: () => _legend(context)),
@@ -437,7 +443,7 @@ class _RouteHistoryViewState extends State<RouteHistoryView> {
                 _mapBtn(Icons.fit_screen_rounded, 'Whole route', _fit),
               ]),
             ),
-            if (_road && points.length > 1 && !_roadCache.containsKey(key))
+            if (_road && points.length > 1 && !_roadCache.containsKey(key) && !_roadFailed.contains(key))
               const Positioned(
                 left: 10,
                 top: 10,
@@ -503,7 +509,7 @@ class _RouteHistoryViewState extends State<RouteHistoryView> {
                     ),
                   const Gap(4),
                   Center(
-                    child: Text('Map © OpenStreetMap / Esri · route © OSRM · ${AppConfig.poweredBy}',
+                    child: Text('$mapCredit · ${AppConfig.poweredBy}',
                         style: const TextStyle(fontSize: 10, color: AppColors.muted)),
                   ),
                 ]),
@@ -512,6 +518,69 @@ class _RouteHistoryViewState extends State<RouteHistoryView> {
           ]),
         ),
       ]),
+    );
+  }
+
+  /// Every booker / salesman for the chosen days: distance, readings, stops, shops visited, time out.
+  void _summary(BuildContext context) {
+    final tracking = context.read<TrackingController>();
+    final users = context.read<UserController>();
+    final shops = context.read<ShopController>();
+    final located = shops.activeShops.where((s) => s.lat != null && s.lng != null).toList();
+    final rows = [
+      for (final u in users.fieldUsers)
+        () {
+          final p = _path(tracking, u.id);
+          final st = _stops(p, located, shops);
+          return (
+            u,
+            tracking.distanceKm(p),
+            p.length,
+            st.length,
+            st.where((x) => x.shopName.isNotEmpty).map((x) => x.shopName).toSet().length,
+            p.isEmpty ? null : p.first.time,
+            p.isEmpty ? null : p.last.time,
+            st.fold(Duration.zero, (a, x) => a + x.stay),
+          );
+        }(),
+    ]..sort((a, b) => b.$2.compareTo(a.$2));
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (c) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(c).size.height * 0.8),
+          child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
+            Text('Bookers · $_daysLabel · ${_t(_from)}–${_t(_to)}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            const Gap(8),
+            if (rows.isEmpty) const Text('No bookers / salesmen yet'),
+            for (final r in rows)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: AppCard(
+                  onTap: () {
+                    Navigator.pop(c);
+                    setState(() => _user = r.$1.id);
+                  },
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Expanded(child: Text(r.$1.name, style: const TextStyle(fontWeight: FontWeight.w700))),
+                      Text('${r.$2.toStringAsFixed(1)} km', style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.green)),
+                    ]),
+                    const SizedBox(height: 4),
+                    Text(
+                        r.$3 == 0
+                            ? 'No GPS readings (duty off / app not updated)'
+                            : '${r.$5} shops · ${r.$4} stops (${_dur(r.$8)} stopped) · ${r.$3} readings\n'
+                                'Out ${timeFmt(r.$6!)} → last ${timeFmt(r.$7!)}',
+                        style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                  ]),
+                ),
+              ),
+          ]),
+        ),
+      ),
     );
   }
 

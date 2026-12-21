@@ -132,6 +132,9 @@ class RecoveryController extends BaseController {
       slipId: slip.id,
     );
     final loc = await tracking.checkIn(PingKind.recoveryCheckIn, r.id, 'Recovery bill ${r.label} – ${shop?.name ?? ''}');
+    if (loc != null && shop != null && shop.lat == null && Session.isField) {
+      await shops.saveShopLocation(shop.id, loc.$1, loc.$2); // first visit: save where the shop is
+    }
     if (loc != null) {
       r.lat = loc.$1;
       r.lng = loc.$2;

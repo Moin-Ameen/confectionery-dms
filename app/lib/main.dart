@@ -18,6 +18,7 @@ import 'controllers/tracking_controller.dart';
 import 'controllers/van_controller.dart';
 import 'controllers/update_controller.dart';
 import 'controllers/user_controller.dart';
+import 'services/google_tiles.dart';
 import 'services/local_db.dart';
 import 'services/notification_service.dart';
 import 'services/number_service.dart';
@@ -32,6 +33,7 @@ Future<void> main() async {
   await NumberService.instance.init();
   await NotificationService.instance.init();
   await LocalDb.instance.init();
+  GoogleTiles.instance.init(); // Google Maps session in the background (maps switch when ready)
 
   // ---- Controllers (C of MVC), wired once ----
   final auth = AuthController();
