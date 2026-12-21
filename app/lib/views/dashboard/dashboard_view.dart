@@ -12,11 +12,13 @@ import '../../controllers/report_controller.dart';
 import '../../controllers/shop_controller.dart';
 import '../../controllers/sync_controller.dart';
 import '../../controllers/tracking_controller.dart';
+import '../../models/accounts.dart';
 import '../../models/user.dart';
 import '../../services/settings_service.dart';
 import '../shell/home_shell.dart';
 import '../reports/intelligence_view.dart';
 import '../shell/shell_page.dart';
+import '../admin/announcements_view.dart';
 import '../widgets/common.dart';
 
 class DashboardView extends StatelessWidget {
@@ -96,6 +98,8 @@ class DashboardView extends StatelessWidget {
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
             sliver: SliverList.list(children: [
+              const AnnouncementBanner(),
+              const _OverdueCard(),
               if (!isField) ...[
                 const SectionTitle('Business overview'),
                 CardGrid(
@@ -120,6 +124,13 @@ class DashboardView extends StatelessWidget {
                           icon: Icons.request_quote_rounded,
                           color: AppColors.red,
                           onTap: () => openScreen(Scr.supplierPayable)),
+                    if (seeMoney || u.role == UserRole.cashier || u.role == UserRole.accountant)
+                      StatCard(
+                          title: 'Cash in hand',
+                          value: money(context.watch<AccountsController>().balance(AccountsController.sysId(SysAcc.cash))),
+                          icon: Icons.payments_rounded,
+                          color: AppColors.green,
+                          onTap: auth.can(Scr.cashbook) ? () => openScreen(Scr.cashbook) : null),
                     if (seeMoney)
                       StatCard(
                           title: 'Today\'s profit',
@@ -548,4 +559,59 @@ class _DayTile extends StatelessWidget {
           Text(label, style: const TextStyle(fontSize: 12, color: AppColors.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
         ]),
       );
+}
+
+
+/// Bills older than the alert days (default 20) and still not cleared.
+class _OverdueCard extends StatelessWidget {
+  const _OverdueCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final shops = context.watch<ShopController>();
+    final bills = shops.overdueBills();
+    if (bills.isEmpty) return const SizedBox.shrink();
+    final total = bills.fold(0.0, (s, b) => s + b.pending);
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: AppCard(
+        gradient: AppColors.soft(AppColors.amber),
+        onTap: () => showModalBottomSheet(
+          context: context,
+          showDragHandle: true,
+          isScrollControlled: true,
+          builder: (c) => SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: MediaQuery.of(c).size.height * 0.8),
+              child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
+                Text('${bills.length} bills older than ${shops.alertDays} days', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                Text('Not cleared: ${money(total)}', style: const TextStyle(color: AppColors.muted)),
+                const Gap(8),
+                for (final b in bills)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('${b.order.invoiceLabel} · ${shops.shopName(b.order.shopId)}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: Text('${b.ageDays} days · due ${dateFmt(shops.dueDate(b.order))}'),
+                    trailing: Text(money(b.pending), style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.red)),
+                  ),
+              ]),
+            ),
+          ),
+        ),
+        child: Row(children: [
+          const Icon(Icons.warning_amber_rounded, color: Colors.white),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${bills.length} bills over ${shops.alertDays} days not cleared',
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+              Text(money(total), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            ]),
+          ),
+          const Icon(Icons.chevron_right_rounded, color: Colors.white),
+        ]),
+      ),
+    );
+  }
 }

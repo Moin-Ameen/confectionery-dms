@@ -1,5 +1,7 @@
 import '../models/base_model.dart';
 import '../models/order.dart';
+import '../models/price_list.dart';
+import '../models/product.dart';
 import '../models/shop.dart';
 import '../models/user.dart';
 import '../services/local_db.dart';
@@ -54,11 +56,106 @@ class ShopController extends BaseController {
 
   String routeName(String id) => route(id)?.name ?? '-';
 
-  /// Wholesale shops buy in cartons → rates are shown per carton. Retail shops & walk-in see per piece.
+  /// Carton rates for this customer's list (wholesale style); retail lists & walk-in see per piece.
   bool ctnRates(String shopId) {
     if (shopId.isEmpty || shopId == 'walk-in') return false;
+    return priceList(customerList(shopId)).perCarton;
+  }
+
+  // ---------------- Price lists ----------------
+  /// Retail + Wholesale (built-in) + custom lists made by the admin.
+  List<PriceList> get priceLists {
+    final m = db.get(Col.appSettings, 'priceLists');
+    final custom = [for (final e in ((m?['lists'] as List?) ?? const [])) PriceList.fromMap(e as Map)]
+        .where((l) => !l.builtIn && l.id.isNotEmpty)
+        .toList();
+    return [
+      PriceList(id: PriceList.retail, name: 'Retail', base: PriceList.retail, perCarton: false),
+      PriceList(id: PriceList.wholesale, name: 'Wholesale', base: PriceList.wholesale, perCarton: true),
+      ...custom,
+    ];
+  }
+
+  PriceList priceList(String id) =>
+      priceLists.firstWhere((l) => l.id == id, orElse: () => priceLists.first);
+
+  String priceListName(String id) => priceList(id).name;
+
+  /// List new customers get (admin can change; Retail by default).
+  String get defaultPriceList {
+    final v = toS(_general['defaultPriceList']);
+    return priceLists.any((l) => l.id == v) ? v : PriceList.retail;
+  }
+
+  /// The customer's list ('' shop / walk-in → default list).
+  String customerList(String shopId) {
+    if (shopId.isEmpty || shopId == 'walk-in') return defaultPriceList;
     final s = shop(shopId);
-    return s != null && !s.isRetail;
+    if (s == null) return defaultPriceList;
+    if (s.priceListId.isNotEmpty && priceLists.any((l) => l.id == s.priceListId)) return s.priceListId;
+    return s.isRetail ? PriceList.retail : PriceList.wholesale; // older shops: from price type
+  }
+
+  /// Rate per PIECE of a product in a list.
+  double listRate(Product p, String listId) {
+    final l = priceList(listId);
+    final own = l.builtIn ? null : l.rates[p.id];
+    if (own != null && own > 0) return own;
+    final base = l.builtIn ? l.id : l.base;
+    return base == PriceList.retail && p.rp > 0 ? p.rp : p.tp;
+  }
+
+  Future<void> _saveLists(List<PriceList> custom) async {
+    await db.put(Col.appSettings, {'id': 'priceLists', 'lists': custom.map((e) => e.toMap()).toList()});
+  }
+
+  Future<String?> savePriceList(PriceList l) async {
+    if (l.builtIn) return 'Retail and Wholesale come from the product prices – edit the products';
+    if (l.name.trim().isEmpty) return 'List name is required';
+    final custom = priceLists.where((x) => !x.builtIn).toList();
+    if (priceLists.any((x) => x.id != l.id && x.name.trim().toLowerCase() == l.name.trim().toLowerCase())) {
+      return '"${l.name}" already exists';
+    }
+    final i = custom.indexWhere((x) => x.id == l.id);
+    i < 0 ? custom.add(l) : custom[i] = l;
+    await _saveLists(custom);
+    await log(i < 0 ? 'created' : 'edited', 'Price list', details: '${l.name} (${l.rates.length} rates)');
+    changed();
+    return null;
+  }
+
+  /// Delete a custom list; its customers go back to the default list.
+  Future<String?> deletePriceList(String id) async {
+    final l = priceList(id);
+    if (l.builtIn) return 'Retail and Wholesale cannot be deleted';
+    var moved = 0;
+    for (final s in shops.where((x) => x.priceListId == id)) {
+      s.priceListId = defaultPriceList == id ? PriceList.retail : defaultPriceList;
+      s.priceType = s.priceListId == PriceList.wholesale ? 'wholesale' : 'retail';
+      await db.put(Col.shops, s.toMap());
+      moved++;
+    }
+    await _saveLists(priceLists.where((x) => !x.builtIn && x.id != id).toList());
+    if (toS(_general['defaultPriceList']) == id) await setRule('defaultPriceList', PriceList.retail);
+    await log('deleted', 'Price list', details: '${l.name} ($moved customers moved)');
+    changed();
+    return null;
+  }
+
+  /// Give a list to every shop (of one route, or all).
+  Future<int> assignPriceList(String listId, {String? routeId}) async {
+    var n = 0;
+    for (final s in shops) {
+      if (routeId != null && s.routeId != routeId) continue;
+      if (customerList(s.id) == listId && s.priceListId == listId) continue;
+      s.priceListId = listId;
+      s.priceType = listId == PriceList.wholesale ? 'wholesale' : (listId == PriceList.retail ? 'retail' : s.priceType);
+      await db.put(Col.shops, s.toMap());
+      n++;
+    }
+    await log('edited', 'Shop price list', details: '$n shops → ${priceListName(listId)}${routeId == null ? '' : ' (route ${routeName(routeId)})'}');
+    changed();
+    return n;
   }
 
   Future<String?> saveRoute(RouteModel r, {bool isNew = false}) async {
@@ -111,12 +208,15 @@ class ShopController extends BaseController {
     final old = isNew ? null : shop(s.id);
     final admin = Session.user?.role.isAdminLevel ?? false;
     if (!admin) {
-      // only admin decides credit limits and the price type (wholesale / retail)
+      // only admin decides credit limits and the price list
       s.creditLimit = isNew ? defaultCreditLimit : (old?.creditLimit ?? 0);
-      s.priceType = old?.priceType ?? 'wholesale';
+      s.priceListId = isNew ? defaultPriceList : (old?.priceListId ?? '');
+      s.priceType = isNew ? (defaultPriceList == PriceList.wholesale ? 'wholesale' : 'retail') : (old?.priceType ?? 'wholesale');
     } else if (isNew && s.creditLimit == 0) {
       s.creditLimit = defaultCreditLimit;
     }
+    if (s.priceListId == PriceList.wholesale) s.priceType = 'wholesale';
+    if (s.priceListId == PriceList.retail) s.priceType = 'retail';
     await db.put(Col.shops, s.toMap());
     var details = s.name;
     if (old != null && old.creditLimit != s.creditLimit) {
@@ -223,6 +323,30 @@ class ShopController extends BaseController {
     return out;
   }
 
+  // ---------------- Payment terms & overdue alert (Business rules) ----------------
+  /// Bill must be cleared within this many days of the bill date (default 15).
+  int get paymentDays {
+    final v = toI(_general['paymentDays']);
+    return v > 0 ? v : 15;
+  }
+
+  /// Bills older than this and not cleared are alerted (default 20 days).
+  int get alertDays {
+    final v = toI(_general['alertDays']);
+    return v > 0 ? v : 20;
+  }
+
+  DateTime dueDate(SaleOrder o) {
+    final b = o.invoicedAt ?? o.date;
+    final d = DateTime(b.year, b.month, b.day);
+    return d.add(Duration(days: o.payDays > 0 ? o.payDays : paymentDays));
+  }
+
+  /// Unpaid bills older than [alertDays] (field users: only their own).
+  List<PendingBill> overdueBills() =>
+      allPendingBills().where((b) => b.pending > 0.5 && !b.order.previous && b.ageDays > alertDays).toList()
+        ..sort((a, b) => b.ageDays.compareTo(a.ageDays));
+
   // ---------------- Early payment discount (Business rules) ----------------
   /// {type: bill | ctn | pct, slabs: [{days, value}]} – bill paid in full within [days] gets [value] off.
   Map<String, dynamic> get earlyPay => Map<String, dynamic>.from((_general['earlyPay'] as Map?) ?? const {});
@@ -255,40 +379,97 @@ class ShopController extends BaseController {
     return DateTime(t.year, t.month, t.day).difference(DateTime(b.year, b.month, b.day)).inDays;
   }
 
-  /// Early payment discount this bill earns if it is cleared now (0 = none). Never more than the bill.
+  /// Company-wise payment scheme, per carton: {companyId: {slabs: [{days, value}], after: value}}.
+  /// e.g. Deer: within 20 days → 120/ctn, after that → 90/ctn. Hilal: 50/ctn (any day).
+  Map<String, dynamic> get companySchemes => Map<String, dynamic>.from((earlyPay['companies'] as Map?) ?? const {});
+
+  /// (slabs sorted by days, value after the last slab) for a company; null = no scheme.
+  (List<(int, double)>, double)? companyScheme(String companyId) {
+    final m = companySchemes[companyId];
+    if (m is! Map) return null;
+    final slabs = <(int, double)>[
+      for (final e in (m['slabs'] as List? ?? const []))
+        if (e is Map && toI(e['days']) > 0 && toD(e['value']) > 0) (toI(e['days']), toD(e['value'])),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    final after = toD(m['after']);
+    if (slabs.isEmpty && after <= 0) return null;
+    return (slabs, after);
+  }
+
+  Future<void> saveCompanyScheme(String companyId, List<(int, double)> slabs, double after) async {
+    final all = companySchemes;
+    if (slabs.isEmpty && after <= 0) {
+      all.remove(companyId);
+    } else {
+      all[companyId] = {
+        'slabs': [for (final s in slabs) {'days': s.$1, 'value': s.$2}],
+        'after': after,
+      };
+    }
+    await setRule('earlyPay', {...earlyPay, 'companies': all});
+  }
+
+  /// Per-carton scheme of a company for a bill of this age (0 = none).
+  double schemePerCtn(String companyId, int ageDays) {
+    final sc = companyScheme(companyId);
+    if (sc == null) return 0;
+    for (final s in sc.$1) {
+      if (ageDays <= s.$1) return s.$2;
+    }
+    return sc.$2;
+  }
+
+  /// Scheme / early payment discount this bill earns if it is cleared in full now (0 = none).
+  /// Company-wise per carton when company schemes are set; otherwise the old single rule.
+  /// Never more than the bill. Days are counted from the invoice date; the day of the FULL clearing decides.
   double earlyDiscountFor(SaleOrder o, [DateTime? at]) {
     if (o.previous || o.invoiceNo <= 0) return 0;
-    final slabs = earlyPaySlabs;
-    if (slabs.isEmpty) return 0;
     final age = billAgeDays(o, at);
-    (int, double)? hit;
-    for (final s in slabs) {
-      if (age <= s.$1) {
-        hit = s;
-        break;
+    double d = 0;
+    if (companySchemes.isNotEmpty) {
+      final ctnsByCo = <String, double>{};
+      for (final i in o.items) {
+        final pm = db.get(Col.products, i.productId);
+        if (pm == null) continue;
+        final ppc = (toI(pm['piecesPerBox']).clamp(1, 1 << 30) * toI(pm['boxesPerCarton']).clamp(1, 1 << 30)).toDouble();
+        final co = toS(pm['companyId']);
+        ctnsByCo[co] = (ctnsByCo[co] ?? 0) + i.qty / ppc;
       }
-    }
-    if (hit == null) return 0;
-    double d;
-    switch (earlyPayType) {
-      case 'ctn':
-        var ctns = 0.0;
-        for (final i in o.items) {
-          final pm = db.get(Col.products, i.productId);
-          final ppc = pm == null ? 1 : (toI(pm['piecesPerBox']).clamp(1, 1 << 30) * toI(pm['boxesPerCarton']).clamp(1, 1 << 30));
-          ctns += i.qty / ppc;
+      for (final e in ctnsByCo.entries) {
+        d += schemePerCtn(e.key, age) * e.value.floorToDouble(); // full cartons only
+      }
+    } else {
+      final slabs = earlyPaySlabs;
+      if (slabs.isEmpty) return 0;
+      (int, double)? hit;
+      for (final s in slabs) {
+        if (age <= s.$1) {
+          hit = s;
+          break;
         }
-        d = hit.$2 * ctns.floorToDouble(); // full cartons only
-        break;
-      case 'pct':
-        d = o.net * hit.$2 / 100;
-        break;
-      default:
-        d = hit.$2;
+      }
+      if (hit == null) return 0;
+      switch (earlyPayType) {
+        case 'ctn':
+          var ctns = 0.0;
+          for (final i in o.items) {
+            final pm = db.get(Col.products, i.productId);
+            final ppc = pm == null ? 1 : (toI(pm['piecesPerBox']).clamp(1, 1 << 30) * toI(pm['boxesPerCarton']).clamp(1, 1 << 30));
+            ctns += i.qty / ppc;
+          }
+          d = hit.$2 * ctns.floorToDouble();
+          break;
+        case 'pct':
+          d = o.net * hit.$2 / 100;
+          break;
+        default:
+          d = hit.$2;
+      }
     }
     d = (d * 100).roundToDouble() / 100;
     return d > o.net ? o.net : d;
   }
+
 
   double get defaultCreditLimit => toD(db.get(Col.appSettings, 'general')?['defaultCreditLimit']);
 

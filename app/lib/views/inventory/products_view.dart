@@ -5,7 +5,9 @@ import '../../config/app_config.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/inventory_controller.dart';
 import '../../controllers/permissions.dart';
+import '../../controllers/shop_controller.dart';
 import '../../models/base_model.dart';
+import '../../models/price_list.dart';
 import '../../models/product.dart';
 import '../../models/user.dart';
 import '../shell/shell_page.dart';
@@ -13,6 +15,7 @@ import '../../services/image_service.dart';
 import '../widgets/common.dart';
 import '../widgets/product_filter.dart';
 import '../widgets/product_image.dart';
+import 'price_lists_view.dart';
 
 class ProductsView extends StatefulWidget {
   const ProductsView({super.key});
@@ -24,16 +27,17 @@ class ProductsView extends StatefulWidget {
 class _ProductsViewState extends State<ProductsView> {
   String _q = '';
   ProductFilter _filter = ProductFilter();
-  String _pm = 'ws';
+  String _pm = PriceList.wholesale; // list whose rates are shown
 
   @override
   Widget build(BuildContext context) {
     final inv = context.watch<InventoryController>();
     final auth = context.watch<AuthController>();
-    double price(Product p) => _pm == 'rt' && p.rp > 0 ? p.rp : p.tp;
-    String shown(Product p) => _pm == 'rt' && p.rp > 0
-        ? 'Retail ${num2(p.rp)}'
-        : 'WS ${rateLabel(p.tp, ws: true, piecesPerCarton: p.piecesPerCarton)}';
+    final shopsC = context.watch<ShopController>();
+    final list = shopsC.priceList(_pm);
+    double price(Product p) => shopsC.listRate(p, _pm);
+    String shown(Product p) =>
+        '${list.builtIn ? (list.id == PriceList.retail ? 'Retail' : 'WS') : list.name} ${rateLabel(price(p), ws: list.perCarton, piecesPerCarton: p.piecesPerCarton)}';
     final list = _filter.apply(context, inv.products, q: _q, stockOf: (p) => inv.warehouseQty(p.id), priceOf: price);
     // company-wise groups (when sorted by name)
     final grouped = _filter.sort == 'name';
@@ -56,6 +60,12 @@ class _ProductsViewState extends State<ProductsView> {
     return ShellPage(
       title: 'Products',
       actions: [
+        if (canEdit)
+          IconButton(
+            tooltip: 'Price lists',
+            icon: const Icon(Icons.sell_rounded),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PriceListsView())),
+          ),
         if (canEdit)
           IconButton(
             tooltip: 'Categories',
@@ -82,7 +92,7 @@ class _ProductsViewState extends State<ProductsView> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
           child: Row(children: [
-            PriceModeSwitch(value: _pm, onChanged: (v) => setState(() => _pm = v)),
+            PriceListPicker(value: _pm, onChanged: (v) => setState(() => _pm = v)),
             const SizedBox(width: 8),
             Expanded(child: FilterChipsRow(filter: _filter, onChanged: (f) => setState(() => _filter = f))),
             if (_filter.activeCount == 0)
@@ -135,9 +145,9 @@ class _ProductsViewState extends State<ProductsView> {
                                   text: shown(p),
                                   style: const TextStyle(fontWeight: FontWeight.w700)),
                               TextSpan(
-                                  text: _pm == 'rt'
-                                      ? '  ·  WS ${rateLabel(p.tp, ws: true, piecesPerCarton: p.piecesPerCarton)}'
-                                      : (p.rp > 0 ? '  ·  Retail ${num2(p.rp)}' : ''),
+                                  text: _pm == PriceList.wholesale
+                                      ? (p.rp > 0 ? '  ·  Retail ${num2(p.rp)}' : '')
+                                      : '  ·  WS ${rateLabel(p.tp, ws: true, piecesPerCarton: p.piecesPerCarton)}',
                                   style: const TextStyle(color: AppColors.muted)),
                             ]), style: const TextStyle(fontSize: 12)),
                           ]),

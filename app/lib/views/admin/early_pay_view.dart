@@ -2,129 +2,153 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../config/app_config.dart';
+import '../../controllers/inventory_controller.dart';
 import '../../controllers/shop_controller.dart';
 import '../widgets/common.dart';
 
-/// Owner: early payment discount – "bill paid in full within N days → X off".
-class EarlyPayView extends StatefulWidget {
+/// Owner: company-wise payment scheme, per carton.
+/// e.g. Deer – bill fully cleared within 20 days → Rs 120 per carton, later → Rs 90 per carton. Hilal – Rs 50 per carton.
+class EarlyPayView extends StatelessWidget {
   const EarlyPayView({super.key});
 
-  @override
-  State<EarlyPayView> createState() => _EarlyPayViewState();
-}
-
-class _EarlyPayViewState extends State<EarlyPayView> {
-  late String _type;
-  final List<(TextEditingController, TextEditingController)> _rows = [];
-
-  @override
-  void initState() {
-    super.initState();
-    final shops = context.read<ShopController>();
-    _type = shops.earlyPayType;
-    for (final s in shops.earlyPaySlabs) {
-      _rows.add((TextEditingController(text: '${s.$1}'), TextEditingController(text: num2(s.$2).replaceAll(',', ''))));
-    }
-    if (_rows.isEmpty) _addRow();
-  }
-
-  void _addRow() => _rows.add((TextEditingController(), TextEditingController()));
-
-  String get _unit => switch (_type) {
-        'ctn' => 'Rs per carton',
-        'pct' => '% of bill',
-        _ => 'Rs per bill',
-      };
-
-  Future<void> _save() async {
-    final slabs = <(int, double)>[];
-    final seen = <int>{};
-    for (final r in _rows) {
-      final d = int.tryParse(r.$1.text.trim()) ?? 0;
-      final v = double.tryParse(r.$2.text.trim()) ?? 0;
-      if (r.$1.text.trim().isEmpty && r.$2.text.trim().isEmpty) continue;
-      if (d <= 0 || v <= 0) {
-        showSnack(context, 'Every line needs days and discount more than 0', error: true);
-        return;
-      }
-      if (_type == 'pct' && v >= 100) {
-        showSnack(context, 'Percent must be less than 100', error: true);
-        return;
-      }
-      if (!seen.add(d)) {
-        showSnack(context, '$d days is written twice', error: true);
-        return;
-      }
-      slabs.add((d, v));
-    }
-    slabs.sort((a, b) => a.$1.compareTo(b.$1));
-    await context.read<ShopController>().saveEarlyPay(_type, slabs);
-    if (!mounted) return;
-    showSnack(context, slabs.isEmpty ? 'Early payment discount is OFF' : 'Saved – ${slabs.length} rule(s)');
-    Navigator.pop(context);
+  static String summary(ShopController shops, String companyId) {
+    final sc = shops.companyScheme(companyId);
+    if (sc == null) return 'No scheme';
+    final parts = [for (final s in sc.$1) 'within ${s.$1} days → ${num2(s.$2)}/ctn'];
+    if (sc.$2 > 0) parts.add(sc.$1.isEmpty ? '${num2(sc.$2)}/ctn any day' : 'later → ${num2(sc.$2)}/ctn');
+    return parts.join(' · ');
   }
 
   @override
   Widget build(BuildContext context) {
+    final shops = context.watch<ShopController>();
+    final inv = context.watch<InventoryController>();
+    final companies = inv.companies.where((c) => c.active).toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     return Scaffold(
-      appBar: AppBar(title: const Text('Early Payment Discount')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 100), children: [
+      appBar: AppBar(title: const Text('Payment Scheme (company-wise)')),
+      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 40), children: [
         const Text(
-          'When a shop pays its WHOLE bill within the days below (counted from the bill date), '
-          'the booker collects less and the rest is given as discount. Shortest days = best discount. '
-          'Leave empty to switch off.',
-          style: TextStyle(color: AppColors.muted),
+          'Scheme is per carton and each company has its own rule. Days count from the invoice date. '
+          'The scheme is given only on the day the bill is cleared IN FULL – part payments do not get it until the last payment. '
+          'The booker then collects the bill minus the scheme.',
+          style: TextStyle(color: AppColors.muted, fontSize: 12),
         ),
-        const SectionTitle('Discount is'),
-        SegmentedButton<String>(
-          showSelectedIcon: false,
-          segments: const [
-            ButtonSegment(value: 'bill', label: Text('Rs per bill')),
-            ButtonSegment(value: 'ctn', label: Text('Rs per carton')),
-            ButtonSegment(value: 'pct', label: Text('% of bill')),
-          ],
-          selected: {_type},
-          onSelectionChanged: (v) => setState(() => _type = v.first),
-        ),
-        const SectionTitle('Rules'),
-        for (var i = 0; i < _rows.length; i++)
+        const Gap(10),
+        if (companies.isEmpty) const EmptyState(icon: Icons.business_outlined, text: 'Add companies first (Products → Companies)'),
+        for (final c in companies)
           Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Row(children: [
-              const Text('Paid within '),
-              SizedBox(width: 70, child: NumField(_rows[i].$1, 'Days', decimal: false)),
-              const Text('  days → '),
-              Expanded(child: NumField(_rows[i].$2, _unit)),
-              IconButton(
-                icon: const Icon(Icons.delete_outline_rounded, color: AppColors.red),
-                onPressed: () => setState(() => _rows.removeAt(i)),
-              ),
-            ]),
+            padding: const EdgeInsets.only(bottom: 8),
+            child: AppCard(
+              onTap: () => showDialog(context: context, builder: (_) => _SchemeDialog(companyId: c.id, name: c.name)),
+              child: Row(children: [
+                Icon(Icons.local_offer_rounded, color: shops.companyScheme(c.id) == null ? AppColors.muted : AppColors.green),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(c.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text(summary(shops, c.id), style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                  ]),
+                ),
+                const Icon(Icons.edit_rounded, size: 18, color: AppColors.muted),
+              ]),
+            ),
           ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            icon: const Icon(Icons.add_rounded),
-            label: const Text('Add rule'),
-            onPressed: () => setState(_addRow),
-          ),
-        ),
         const Gap(),
         const AppCard(
           child: Text(
-            'Example: 7 days → 100, 12 days → 90.  Bill of 5,000 paid on day 5 → booker collects 4,900.  '
-            'Paid on day 10 → collects 4,910.  Day 13 or later → no discount.  '
-            'Discount shows on the slip and goes to the shop khata only when the slip is approved.',
+            'Example – Deer: within 20 days → 120, later → 90. Bill of 10 cartons made on 1st:\n'
+            '• cleared in full on 15th → scheme 1,200\n'
+            '• paid 5,000 on 10th and the rest on 25th → scheme 900 (cleared on day 24)\n'
+            'Scheme shows on the slip and reaches the shop khata when the slip is approved.',
             style: TextStyle(fontSize: 12),
           ),
         ),
       ]),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: FilledButton.icon(onPressed: _save, icon: const Icon(Icons.check_rounded), label: const Text('Save')),
-        ),
+    );
+  }
+}
+
+class _SchemeDialog extends StatefulWidget {
+  final String companyId, name;
+  const _SchemeDialog({required this.companyId, required this.name});
+
+  @override
+  State<_SchemeDialog> createState() => _SchemeDialogState();
+}
+
+class _SchemeDialogState extends State<_SchemeDialog> {
+  final List<(TextEditingController, TextEditingController)> _rows = [];
+  final _after = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    final sc = context.read<ShopController>().companyScheme(widget.companyId);
+    for (final s in sc?.$1 ?? const <(int, double)>[]) {
+      _rows.add((TextEditingController(text: '${s.$1}'), TextEditingController(text: num2(s.$2).replaceAll(',', ''))));
+    }
+    if (_rows.isEmpty) _rows.add((TextEditingController(), TextEditingController()));
+    final a = sc?.$2 ?? 0;
+    _after.text = a > 0 ? num2(a).replaceAll(',', '') : '';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('${widget.name} scheme'),
+      content: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('Rs per carton', style: TextStyle(fontSize: 12, color: AppColors.muted)),
+          const Gap(6),
+          for (var i = 0; i < _rows.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(children: [
+                const Text('Within '),
+                SizedBox(width: 56, child: NumField(_rows[i].$1, 'Days', decimal: false)),
+                const Text(' days '),
+                Expanded(child: NumField(_rows[i].$2, 'Rs/ctn')),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: () => setState(() => _rows.removeAt(i)),
+                ),
+              ]),
+            ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Add days rule'),
+              onPressed: () => setState(() => _rows.add((TextEditingController(), TextEditingController()))),
+            ),
+          ),
+          NumField(_after, 'After that (or any day) – Rs/ctn, empty = nothing'),
+        ]),
       ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: () async {
+            final slabs = <(int, double)>[];
+            final seen = <int>{};
+            for (final r in _rows) {
+              if (r.$1.text.trim().isEmpty && r.$2.text.trim().isEmpty) continue;
+              final d = int.tryParse(r.$1.text.trim()) ?? 0;
+              final v = double.tryParse(r.$2.text.trim()) ?? 0;
+              if (d <= 0 || v <= 0 || !seen.add(d)) {
+                showSnack(context, 'Check the days and Rs (no 0, no same days twice)', error: true);
+                return;
+              }
+              slabs.add((d, v));
+            }
+            final after = double.tryParse(_after.text.trim()) ?? 0;
+            await context.read<ShopController>().saveCompanyScheme(widget.companyId, slabs, after < 0 ? 0 : after);
+            if (context.mounted) Navigator.pop(context);
+          },
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }

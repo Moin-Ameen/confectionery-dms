@@ -1,6 +1,7 @@
 import '../config/app_config.dart';
 import '../models/base_model.dart';
 import '../models/order.dart';
+import '../models/price_list.dart';
 import '../models/product.dart';
 import '../models/shop.dart';
 import '../models/tracking.dart';
@@ -72,25 +73,22 @@ class OrderController extends BaseController {
   }
 
   // ---------------- Rates ----------------
-  /// Lowest rate the current user may give for a product.
-  /// List price of a product for a shop: retail shops (and walk-in) get the retail price, others wholesale (TP).
-  double basePrice(Product p, {String? shopId, bool walkIn = false}) {
-    final retail = walkIn || (shopId != null && shopId.isNotEmpty && (shops.shop(shopId)?.isRetail ?? false));
-    return retail && p.rp > 0 ? p.rp : p.tp;
-  }
+  /// List price of a product for a shop (the shop's price list; walk-in → default list).
+  double basePrice(Product p, {String? shopId, bool walkIn = false}) =>
+      shops.listRate(p, walkIn ? shops.defaultPriceList : shops.customerList(shopId ?? ''));
 
-  bool isRetailShop(String shopId) => shops.shop(shopId)?.isRetail ?? false;
+  bool isRetailShop(String shopId) => shops.customerList(shopId) == PriceList.retail;
 
-  // ---------------- Price channel (Settings → Business rules → Prices) ----------------
-  /// Mode for a channel: 'shop' (shop's own type), 'ws' (wholesale / TP) or 'rt' (retail).
+  // ---------------- Price lists per channel (Settings → Business rules → Prices) ----------------
+  /// Channel rule: 'shop' (customer's own list), 'ws' (Wholesale) or 'rt' (Retail).
   String priceRule(String channel) {
     final g = db.get(Col.appSettings, 'general') ?? const {};
     final v = toS(g['price_$channel']);
-    if (const ['shop', 'ws', 'rt'].contains(v)) return v;
-    return channel == 'booking' ? 'rt' : 'shop'; // booker starts on Retail, can switch to Wholesale
+    if (channel == 'booking') return const ['ws', 'rt'].contains(v) ? v : 'shop'; // booking: customer's list
+    return const ['shop', 'ws', 'rt'].contains(v) ? v : 'shop';
   }
 
-  /// Staff may flip WS / Retail on the screen (owner / manager always may).
+  /// Staff may change the price list on the screen (owner / manager always may).
   bool get canSwitchPrice {
     final u = Session.user;
     if (u == null) return false;
@@ -98,18 +96,20 @@ class OrderController extends BaseController {
     return (db.get(Col.appSettings, 'general') ?? const {})['priceSwitch'] != false; // ON unless admin turned it off
   }
 
-  /// true = retail price for this sale. [override] is the WS / Retail switch on the screen ('ws' / 'rt').
-  bool useRetail({required String channel, String? shopId, bool walkIn = false, String? override}) {
-    final m = (override != null && canSwitchPrice) ? override : priceRule(channel);
-    if (m == 'rt') return true;
-    if (m == 'ws') return false;
-    return walkIn || (shopId != null && shopId.isNotEmpty && isRetailShop(shopId));
+  /// Price list used for a sale. [override] = list chosen on the screen (needs canSwitchPrice).
+  String listFor({required String channel, String? shopId, bool walkIn = false, String? override}) {
+    if (override != null && override.isNotEmpty && canSwitchPrice && shops.priceLists.any((l) => l.id == override)) return override;
+    final m = priceRule(channel);
+    if (m == 'rt' || m == 'ws') return m;
+    return walkIn ? shops.defaultPriceList : shops.customerList(shopId ?? '');
   }
 
-  double channelPrice(Product p, {required String channel, String? shopId, bool walkIn = false, String? override}) {
-    final rt = useRetail(channel: channel, shopId: shopId, walkIn: walkIn, override: override);
-    return rt && p.rp > 0 ? p.rp : p.tp;
-  }
+  /// true when the list in use is the Retail list (labels).
+  bool useRetail({required String channel, String? shopId, bool walkIn = false, String? override}) =>
+      listFor(channel: channel, shopId: shopId, walkIn: walkIn, override: override) == PriceList.retail;
+
+  double channelPrice(Product p, {required String channel, String? shopId, bool walkIn = false, String? override}) =>
+      shops.listRate(p, listFor(channel: channel, shopId: shopId, walkIn: walkIn, override: override));
 
   // ---------------- Best sellers (for "sort: best selling") ----------------
   Map<String, int>? _sold;
@@ -564,6 +564,17 @@ class OrderController extends BaseController {
   /// Counter sales made by anyone (newest first).
   List<SaleOrder> get counterSales => orders.where((o) => o.counter && o.vanTripId.isEmpty).toList();
 
+  /// Invoice printed / shared once more → later copies say DUPLICATE COPY.
+  Future<void> markPrinted(SaleOrder o) async {
+    if (o.invoiceNo <= 0) return;
+    final m = db.get(Col.orders, o.id);
+    if (m == null) return;
+    final cur = SaleOrder.fromMap(m);
+    cur.printCount++;
+    await db.put(Col.orders, cur.toMap());
+    o.printCount = cur.printCount;
+  }
+
   /// Sales made from a van trip.
   List<SaleOrder> vanSales(String tripId) => orders.where((o) => o.vanTripId == tripId).toList();
 
@@ -668,6 +679,7 @@ class OrderController extends BaseController {
   Future<void> _postInvoice(SaleOrder o) async {
     o.invoiceNo = nextInvoiceNo();
     o.invoicedAt = DateTime.now();
+    o.payDays = shops.paymentDays; // terms frozen on the bill (due date = bill date + these days)
     await accounts.postSale(
       refId: o.id,
       shopId: o.shopId,

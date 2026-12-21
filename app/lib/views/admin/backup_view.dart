@@ -172,6 +172,15 @@ class _BackupViewState extends State<BackupView> {
               onPressed: _busy ? null : _backupNow,
             ),
             const Gap(8),
+            if ((_info?.files ?? []).isNotEmpty) ...[
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14), foregroundColor: AppColors.red),
+                icon: const Icon(Icons.settings_backup_restore_rounded),
+                label: Text('Restore latest backup (${_info!.files.first.at == null ? _info!.files.first.name : dateTimeFmt(_info!.files.first.at!)})'),
+                onPressed: _busy ? null : () => _restore(_info!.files.first),
+              ),
+              const Gap(8),
+            ],
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
               icon: const Icon(Icons.phone_android_rounded),

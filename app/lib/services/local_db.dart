@@ -28,10 +28,11 @@ class Col {
   static const appSettings = 'app_settings';
   static const deletedLog = 'deleted_log'; // record of everything deleted (never removed)
   static const vanTrips = 'van_trips'; // van load → spot sales → closing
+  static const announcements = 'announcements'; // office → bookers messages
 
   static const all = [
     users, companies, products, stockMoves, purchases, routes, shops, schemes, orders,
-    loadSheets, returns, recoveries, slips, accounts, vouchers, pings, logs, alerts, appSettings, deletedLog, vanTrips,
+    loadSheets, returns, recoveries, slips, accounts, vouchers, pings, logs, alerts, appSettings, deletedLog, vanTrips, announcements,
   ];
 }
 

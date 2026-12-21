@@ -41,6 +41,7 @@ class Shop implements BaseModel {
   double? lng;
   bool active;
   String priceType; // 'wholesale' (TP) or 'retail' (RP)
+  String priceListId; // assigned rate list ('' = old shops: from priceType)
   bool get isRetail => priceType == 'retail';
   DateTime createdAt;
 
@@ -57,6 +58,7 @@ class Shop implements BaseModel {
     this.lng,
     this.active = true,
     this.priceType = 'wholesale',
+    this.priceListId = '',
     DateTime? createdAt,
   }) : createdAt = createdAt ?? DateTime.now();
 
@@ -74,6 +76,7 @@ class Shop implements BaseModel {
         'lng': lng,
         'active': active,
         'priceType': priceType,
+        'priceListId': priceListId,
         'createdAt': createdAt.toIso8601String(),
       };
 
@@ -90,6 +93,7 @@ class Shop implements BaseModel {
         lng: m['lng'] == null ? null : toD(m['lng']),
         active: m['active'] != false,
         priceType: m['priceType'] == 'retail' ? 'retail' : 'wholesale',
+        priceListId: toS(m['priceListId']),
         createdAt: toDt(m['createdAt']),
       );
 }

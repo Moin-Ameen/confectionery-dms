@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../controllers/inventory_controller.dart';
+import '../../controllers/order_controller.dart';
 import '../../controllers/shop_controller.dart';
 import '../../controllers/user_controller.dart';
 import '../../models/invoice_settings.dart';
@@ -24,7 +25,9 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
 
   // Discount details: shown when any rate differs from TP or a scheme % applies.
   double finalRate(OrderItem i) => i.rate * (1 - i.discountPct / 100);
-  final rateChanged = o.items.any((i) => i.rateChanged);
+  // a rate RAISED above the list price is printed as the plain new rate (no "+20"); only cuts show as discount
+  double lp(OrderItem i) => i.rate > i.listRate ? i.rate : i.listRate;
+  final rateChanged = o.items.any((i) => i.listRate - i.rate > 0.0001);
   final hasScheme = o.items.any((i) => i.discountPct > 0);
   final detail = s.showDiscountDetails && (rateChanged || hasScheme);
   // wholesale rates are shown per carton ("155.697/ctn"), retail per piece
@@ -38,9 +41,8 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
 
   String discCell(OrderItem i) {
     final parts = <String>[];
-    final d = i.listRate - i.rate;
+    final d = lp(i) - i.rate;
     if (d > 0.0001) parts.add('-${rt(i, d)}');
-    if (d < -0.0001) parts.add('+${rt(i, -d)}');
     if (i.discountPct > 0) parts.add('${num2(i.discountPct)}%');
     return parts.isEmpty ? '-' : parts.join(' / ');
   }
@@ -61,7 +63,7 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
         inv.productName(i.productId),
         inv.product(i.productId)?.packLabel(i.qty) ?? '${i.qty}',
         if (s.showFreeCol) '${i.freeQty}',
-        if (detail) ...[rt(i, i.listRate), discCell(i), rt(i, finalRate(i))] else ...[
+        if (detail) ...[rt(i, lp(i)), discCell(i), rt(i, finalRate(i))] else ...[
           if (s.showRateCol) rt(i, i.rate),
           if (s.showDiscCol) num2(i.discountPct),
         ],
@@ -71,7 +73,7 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
   final rowNotes = [
     for (final i in o.items)
       detail && (i.rateChanged || i.discountPct > 0)
-          ? '${inv.product(i.productId)?.packLabel(i.qty) ?? i.qty} x ${rt(i, finalRate(i))} (price ${rt(i, i.listRate)} ${discCell(i)})'
+          ? '${inv.product(i.productId)?.packLabel(i.qty) ?? i.qty} x ${rt(i, finalRate(i))} (price ${rt(i, lp(i))} ${discCell(i)})'
           : ''
   ];
   // totals row: qty in ctn / box / pcs summed product by product, free pieces, amount
@@ -103,14 +105,13 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
     num0(o.items.fold(0.0, (t, i) => t + i.amount)),
   ];
 
-  final atTp = o.items.fold(0.0, (t, i) => t + i.qty * i.listRate);
-  final rateDisc = o.items.fold(0.0, (t, i) => t + (i.listRate > i.rate ? i.qty * (i.listRate - i.rate) : 0));
-  final rateUp = o.items.fold(0.0, (t, i) => t + (i.rate > i.listRate ? i.qty * (i.rate - i.listRate) : 0));
+  final atTp = o.items.fold(0.0, (t, i) => t + i.qty * lp(i));
+  final rateDisc = o.items.fold(0.0, (t, i) => t + (lp(i) > i.rate ? i.qty * (lp(i) - i.rate) : 0));
 
   final balance = isInvoice ? shops.outstanding(o.shopId) : 0.0;
   return PrintDoc(
     title: isInvoice ? 'INVOICE' : 'ORDER',
-    number: isInvoice ? o.invoiceLabel : 'Order #${o.no}',
+    number: isInvoice ? '${o.invoiceLabel}${o.printCount > 0 ? '  ·  DUPLICATE COPY' : ''}' : 'Order #${o.no}',
     date: o.invoicedAt ?? o.date,
     isInvoice: isInvoice,
     qrData: isInvoice ? invoiceQrData(o, shopName) : '',
@@ -129,6 +130,7 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
       if ((shop?.phone ?? '').isNotEmpty) 'Phone: ${shop!.phone}',
       if ((shop?.area ?? '').isNotEmpty) 'Area: ${shop!.area}',
       if (isInvoice) 'Order #${o.no}',
+      if (isInvoice && o.shopId != 'walk-in' && o.net - o.paidNow > 0.5) 'Due date: ${dateFmt(shops.dueDate(o))}',
       if (s.showBooker && o.bookerId.isNotEmpty) 'Booker: ${users.nameOf(o.bookerId)}',
       if (s.showSalesman && o.salesmanId.isNotEmpty) 'Delivery: ${users.nameOf(o.salesmanId)}',
     ],
@@ -138,7 +140,6 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
       if (detail) ...[
         MapEntry('Total at list price', money(atTp)),
         if (rateDisc > 0.5) MapEntry('Rate discount', '- ${money(rateDisc)}'),
-        if (rateUp > 0.5) MapEntry('Rate above price', '+ ${money(rateUp)}'),
       ] else
         MapEntry('Gross', money(o.gross)),
       if (o.itemDiscount > 0) MapEntry('Scheme discount', detail ? '- ${money(o.itemDiscount)}' : money(o.itemDiscount)),
@@ -155,11 +156,18 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
 
 String _file(SaleOrder o) => '${o.invoiceNo > 0 ? o.invoiceLabel : 'order_${o.no}'}.pdf';
 
-Future<void> shareOrder(BuildContext context, SaleOrder o) => PdfService.instance.share(orderDoc(context, o), _file(o));
+/// Build the doc (original or DUPLICATE COPY) and count this print.
+PrintDoc _countedDoc(BuildContext context, SaleOrder o) {
+  final doc = orderDoc(context, o);
+  context.read<OrderController>().markPrinted(o);
+  return doc;
+}
 
-Future<void> printOrder(BuildContext context, SaleOrder o) => PdfService.instance.printDoc(orderDoc(context, o));
+Future<void> shareOrder(BuildContext context, SaleOrder o) => PdfService.instance.share(_countedDoc(context, o), _file(o));
+
+Future<void> printOrder(BuildContext context, SaleOrder o) => PdfService.instance.printDoc(_countedDoc(context, o));
 
 Future<void> btPrintOrder(BuildContext context, SaleOrder o) async {
-  final err = await BtPrinterService.instance.printDoc(orderDoc(context, o));
+  final err = await BtPrinterService.instance.printDoc(_countedDoc(context, o));
   if (context.mounted) handleResult(context, err, success: 'Sent to printer');
 }

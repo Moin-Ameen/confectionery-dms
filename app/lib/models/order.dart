@@ -116,6 +116,8 @@ class SaleOrder implements BaseModel {
   bool counter; // counter sale / POS (walk-in or shop at the counter)
   String vanTripId; // spot sale from a van (Van Sale module) – '' otherwise
   bool vanCash; // van sale paid in cash (money with the salesman till closing); false = bank
+  int printCount; // invoice printed / shared this many times (2nd time on = DUPLICATE COPY)
+  int payDays; // payment terms fixed at invoice time: clear within this many days (0 = not set)
   double paidNow; // paid at the counter (cash / bank) – reduces the bill's pending
   String customerName; // walk-in customer name (counter sale)
   String customerPhone;
@@ -151,6 +153,8 @@ class SaleOrder implements BaseModel {
     this.counter = false,
     this.vanTripId = '',
     this.vanCash = false,
+    this.printCount = 0,
+    this.payDays = 0,
     this.paidNow = 0,
     this.customerName = '',
     this.customerPhone = '',
@@ -203,6 +207,8 @@ class SaleOrder implements BaseModel {
         'counter': counter,
         'vanTripId': vanTripId,
         'vanCash': vanCash,
+        'printCount': printCount,
+        'payDays': payDays,
         'paidNow': paidNow,
         'customerName': customerName,
         'customerPhone': customerPhone,
@@ -239,6 +245,8 @@ class SaleOrder implements BaseModel {
         counter: m['counter'] == true,
         vanTripId: toS(m['vanTripId']),
         vanCash: m['vanCash'] == true,
+        printCount: toI(m['printCount']),
+        payDays: toI(m['payDays']),
         paidNow: toD(m['paidNow']),
         customerName: toS(m['customerName']),
         customerPhone: toS(m['customerPhone']),

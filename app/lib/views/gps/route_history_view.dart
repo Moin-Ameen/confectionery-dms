@@ -100,7 +100,7 @@ class _RouteHistoryViewState extends State<RouteHistoryView> {
     if (refId.isEmpty) return '';
     final db = LocalDb.instance;
     final m = db.get(Col.orders, refId) ?? db.get(Col.recoveries, refId);
-    final sid = m == null ? '' : toS(m['shopId']);
+    final sid = m == null ? (db.get(Col.shops, refId) != null ? refId : '') : toS(m['shopId']); // no-order visit: refId = shop
     return sid.isEmpty ? '' : (shops.shop(sid)?.name ?? '');
   }
 

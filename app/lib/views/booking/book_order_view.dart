@@ -9,6 +9,7 @@ import '../../controllers/order_controller.dart';
 import '../../controllers/shop_controller.dart';
 import '../../controllers/tracking_controller.dart';
 import '../../models/order.dart';
+import '../../models/price_list.dart';
 import '../../models/product.dart';
 import '../../models/shop.dart';
 import '../../models/user.dart';
@@ -38,7 +39,7 @@ class _BookOrderViewState extends State<BookOrderView> {
   String _q = '';
   ProductFilter _filter = ProductFilter();
   String _forBooker = ''; // office only: book in this booker's name
-  String? _pm = 'rt'; // booker always starts on Retail; the switch moves to Wholesale
+  String? _pm; // price list chosen on the screen (null = the customer's own list)
 
   double _base(OrderController oc, Product p) => oc.channelPrice(p, channel: 'booking', shopId: _shopId, override: _pm);
   _Unit _unit = _Unit.box;
@@ -89,6 +90,50 @@ class _BookOrderViewState extends State<BookOrderView> {
       leading: (s) => Avatar(s.name.isEmpty ? '?' : s.name[0].toUpperCase(), size: 36),
     );
     if (s != null) setState(() => _shopId = s.id);
+  }
+
+  /// Visited the shop, no order: pick the reason (saved with GPS, works offline).
+  Future<void> _noOrder(ShopController shops) async {
+    final shop = shops.shop(_shopId);
+    if (shop == null) return;
+    final other = TextEditingController();
+    String? pick;
+    final reason = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => Padding(
+          padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(c).viewInsets.bottom),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('No order from ${shop.name}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            const Gap(4),
+            const Text('Why?', style: TextStyle(color: AppColors.muted)),
+            const Gap(8),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final r in TrackingController.noOrderReasons)
+                ChoiceChip(label: Text(r), selected: pick == r, onSelected: (_) => set(() => pick = r)),
+            ]),
+            const Gap(8),
+            TextField(controller: other, decoration: const InputDecoration(labelText: 'Other reason / note (optional)')),
+            const Gap(12),
+            FilledButton(
+              onPressed: () {
+                final t = [if (pick != null) pick!, if (other.text.trim().isNotEmpty) other.text.trim()].join(' – ');
+                Navigator.pop(c, t);
+              },
+              child: const Text('Save visit'),
+            ),
+          ]),
+        ),
+      ),
+    );
+    if (reason == null || !mounted) return;
+    final err = await context.read<TrackingController>().noOrder(shop.id, shop.name, reason);
+    if (!mounted) return;
+    if (handleResult(context, err, success: 'Visit saved – no order (${reason.isEmpty ? '' : reason})')) {
+      setState(() => _shopId = '');
+    }
   }
 
   Future<void> _submit(OrderController oc, InventoryController inv, ShopController shops) async {
@@ -288,7 +333,7 @@ class _BookOrderViewState extends State<BookOrderView> {
                                     set(() {});
                                   },
                                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                    Text('${p.packLabel(i.qty)}${i.freeQty > 0 ? ' + ${i.freeQty} free' : ''} @ ${rateLabel(i.rate, ws: context.read<ShopController>().ctnRates(_shopId), piecesPerCarton: p.piecesPerCarton)}',
+                                    Text('${p.packLabel(i.qty)}${i.freeQty > 0 ? ' + ${i.freeQty} free' : ''} @ ${rateLabel(i.rate, ws: context.read<ShopController>().priceList(context.read<OrderController>().listFor(channel: 'booking', shopId: _shopId, override: _pm)).perCarton, piecesPerCarton: p.piecesPerCarton)}',
                                         style: TextStyle(fontSize: 12, color: i.rateChanged ? AppColors.purple : AppColors.muted)),
                                     const SizedBox(width: 4),
                                     const Icon(Icons.edit_rounded, size: 13, color: AppColors.muted),
@@ -382,10 +427,20 @@ class _BookOrderViewState extends State<BookOrderView> {
     final avail = oc.bookableStock(exceptOrderId: widget.editOrder?.id);
     int stockOf(Product p) => oc.stockRuleOn ? (avail[p.id] ?? 0) : inv.warehouseQty(p.id);
     final products = _filter.apply(context, all, q: _q, stockOf: stockOf, priceOf: (p) => _base(oc, p));
-    final retailNow = oc.useRetail(channel: 'booking', shopId: _shopId, override: _pm);
+    final listNow = oc.listFor(channel: 'booking', shopId: _shopId, override: _pm);
+    final listObj = shops.priceList(listNow);
+    final retailNow = listNow == PriceList.retail;
 
     return ShellPage(
       title: widget.editOrder != null ? 'Edit Order #${widget.editOrder!.no}' : 'Book Order',
+      actions: [
+        if (widget.editOrder == null && _shopId.isNotEmpty && context.read<AuthController>().user!.role.isField)
+          TextButton.icon(
+            icon: const Icon(Icons.do_not_disturb_on_rounded, color: AppColors.red),
+            label: const Text('No order', style: TextStyle(color: AppColors.red)),
+            onPressed: () => _noOrder(shops),
+          ),
+      ],
       body: Column(children: [
         // ---------- fixed top: shop, search + unit, categories ----------
         Padding(
@@ -487,7 +542,7 @@ class _BookOrderViewState extends State<BookOrderView> {
                 padding: const EdgeInsets.only(top: 6),
                 child: Row(children: [
                   if (oc.canSwitchPrice)
-                    PriceModeSwitch(value: retailNow ? 'rt' : 'ws', onChanged: (v) => setState(() => _pm = v)),
+                    PriceListPicker(value: listNow, onChanged: (v) => setState(() => _pm = v)),
                   const SizedBox(width: 8),
                   Expanded(child: FilterChipsRow(filter: _filter, onChanged: (f) => setState(() => _filter = f))),
                 ]),
@@ -518,8 +573,8 @@ class _BookOrderViewState extends State<BookOrderView> {
                       qty: q,
                       step: _step(p),
                       rate: _rates[p.id] ?? _base(oc, p),
-                      priceLabel: retailNow && p.rp > 0 ? 'Retail' : 'WS',
-                      ctnRate: context.read<ShopController>().ctnRates(_shopId),
+                      priceLabel: listObj.builtIn ? (retailNow && p.rp > 0 ? 'Retail' : 'WS') : listObj.name,
+                      ctnRate: listObj.perCarton,
                       rateChanged: _rates.containsKey(p.id),
                       amount: q > 0 ? oc.buildItem(p, q, rate: _rates[p.id], base: _base(oc, p)).amount : 0,
                       schemeText: _schemeText(p, shops),
@@ -599,14 +654,14 @@ class _BookOrderViewState extends State<BookOrderView> {
     final max = oc.maxRate(p, base: base);
     final current = _rates[p.id] ?? base;
     // wholesale is typed per CARTON, retail per piece
-    final ws = !(oc.useRetail(channel: 'booking', shopId: _shopId, override: _pm) && p.rp > 0);
-    // wholesale shop types the rate per carton, retail shop per piece
-    final f = context.read<ShopController>().ctnRates(_shopId) && p.ctnPriced ? p.piecesPerCarton.toDouble() : 1.0;
+    final list = context.read<ShopController>().priceList(oc.listFor(channel: 'booking', shopId: _shopId, override: _pm));
+    // carton lists type the rate per carton, retail per piece
+    final f = list.perCarton && p.ctnPriced ? p.piecesPerCarton.toDouble() : 1.0;
     final unit = f > 1 ? ' per carton' : ' per piece';
     final v = await promptText(
       context,
       'Rate for ${p.name}$unit',
-      hint: '${ws ? 'Wholesale' : 'Retail'} ${num3(base * f)} · allowed ${num3(min * f)} – ${max.isInfinite ? 'any' : num3(max * f)}',
+      hint: '${list.name} ${num3(base * f)} · allowed ${num3(min * f)} – ${max.isInfinite ? 'any' : num3(max * f)}',
       initial: num3(current * f).replaceAll(',', ''),
       number: true,
     );

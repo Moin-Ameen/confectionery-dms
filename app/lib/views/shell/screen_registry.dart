@@ -21,6 +21,8 @@ import '../admin/data_cleanup_view.dart';
 import '../booking/book_order_view.dart';
 import '../dispatch/counter_sale_view.dart';
 import '../dispatch/van_sale_view.dart';
+import '../admin/announcements_view.dart';
+import '../reports/no_order_view.dart';
 import '../booking/credit_limits_view.dart';
 import '../recovery/previous_bills_view.dart';
 import '../booking/routes_view.dart';
@@ -122,6 +124,8 @@ final List<ScreenDef> screens = [
   ScreenDef(Scr.routeHistory, Icons.timeline_rounded, Groups.gps, () => const RouteHistoryView()),
   ScreenDef(Scr.gpsAlerts, Icons.notifications_active_rounded, Groups.gps, () => const GpsAlertsView()),
   // Admin
+  ScreenDef(Scr.announcements, Icons.campaign_rounded, Groups.overview, () => const AnnouncementsView()),
+  ScreenDef(Scr.noOrders, Icons.do_not_disturb_on_rounded, Groups.reports, () => const NoOrderView()),
   ScreenDef(Scr.users, Icons.manage_accounts_rounded, Groups.admin, () => const UsersView()),
   ScreenDef(Scr.activityLog, Icons.history_rounded, Groups.admin, () => const ActivityLogView()),
   ScreenDef(Scr.invoiceDesign, Icons.design_services_rounded, Groups.admin, () => const InvoiceDesignerView()),

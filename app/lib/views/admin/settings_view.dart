@@ -261,14 +261,35 @@ class _SettingsViewState extends State<SettingsView> {
                 ),
                 const Divider(height: 1),
                 ListTile(
+                  leading: const Icon(Icons.event_available_rounded),
+                  title: const Text('Payment terms'),
+                  subtitle: Text('Every bill must be cleared within ${shops.paymentDays} days (due date printed on the bill)',
+                      style: const TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.edit_rounded, size: 18),
+                  onTap: () async {
+                    final v = await promptText(context, 'Clear bill within how many days?', initial: '${shops.paymentDays}', number: true);
+                    final n = int.tryParse(v?.trim() ?? '');
+                    if (n != null && n > 0) await shops.setRule('paymentDays', n);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.notification_important_rounded),
+                  title: const Text('Old bill alert'),
+                  subtitle: Text('Alert when a bill is not cleared after ${shops.alertDays} days', style: const TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.edit_rounded, size: 18),
+                  onTap: () async {
+                    final v = await promptText(context, 'Alert after how many days?', initial: '${shops.alertDays}', number: true);
+                    final n = int.tryParse(v?.trim() ?? '');
+                    if (n != null && n > 0) await shops.setRule('alertDays', n);
+                  },
+                ),
+                ListTile(
                   leading: const Icon(Icons.local_offer_rounded),
-                  title: const Text('Early payment discount'),
+                  title: const Text('Payment scheme (company-wise)'),
                   subtitle: Text(
-                      shops.earlyPaySlabs.isEmpty
-                          ? 'Off – e.g. paid within 12 days → Rs 90 off'
-                          : shops.earlyPaySlabs
-                              .map((e) => '${e.$1}d → ${num2(e.$2)}${shops.earlyPayType == 'pct' ? '%' : (shops.earlyPayType == 'ctn' ? '/ctn' : '')}')
-                              .join(' · '),
+                      shops.companySchemes.isEmpty
+                          ? 'Off – e.g. Deer: within 20 days 120/ctn, later 90/ctn'
+                          : '${shops.companySchemes.length} companies have a scheme',
                       style: const TextStyle(fontSize: 12)),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EarlyPayView())),

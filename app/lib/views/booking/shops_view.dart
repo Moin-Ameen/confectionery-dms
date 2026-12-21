@@ -54,7 +54,7 @@ class _ShopsViewState extends State<ShopsView> {
       actions: [
         if (me.role.isAdminLevel)
           IconButton(
-            tooltip: 'Price type for many shops',
+            tooltip: 'Price list for many shops',
             icon: const Icon(Icons.price_change_rounded),
             onPressed: () => _bulkPriceType(context, shops),
           ),
@@ -201,7 +201,7 @@ class ShopDetailView extends StatelessWidget {
             KV('Area', s.area.isEmpty ? '-' : s.area),
             KV('Khata no.', s.khataNo.isEmpty ? '-' : s.khataNo),
             KV('Credit limit', s.creditLimit > 0 ? money(s.creditLimit) : 'No limit'),
-            KV('Price type', s.isRetail ? 'Retail price' : 'Wholesale price'),
+            KV('Price list', shops.priceListName(shops.customerList(s.id))),
             if (cc.showAvailable) KV('Available credit', cc.hasLimit ? money(cc.available) : 'Unlimited', bold: true),
             KV('GPS location', s.lat == null ? 'Not saved' : '${s.lat!.toStringAsFixed(5)}, ${s.lng!.toStringAsFixed(5)}'),
           ]),
@@ -292,6 +292,9 @@ class _ShopFormState extends State<ShopForm> {
     if (isNew) {
       final me = context.read<AuthController>().user;
       if (me != null && me.routeId.isNotEmpty) s.routeId = me.routeId;
+      s.priceListId = context.read<ShopController>().defaultPriceList; // new customer → default list (Retail)
+    } else if (s.priceListId.isEmpty) {
+      s.priceListId = context.read<ShopController>().customerList(s.id);
     }
   }
 
@@ -324,15 +327,11 @@ class _ShopFormState extends State<ShopForm> {
         ),
         const Gap(),
         if (canLimit) ...[
-          const Text('Price type', style: TextStyle(fontSize: 12, color: AppColors.muted)),
-          const SizedBox(height: 6),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'wholesale', icon: Icon(Icons.warehouse_rounded), label: Text('Wholesale')),
-              ButtonSegment(value: 'retail', icon: Icon(Icons.storefront_rounded), label: Text('Retail')),
-            ],
-            selected: {s.priceType},
-            onSelectionChanged: (v) => setState(() => s.priceType = v.first),
+          DropdownButtonFormField<String>(
+            initialValue: shops.priceLists.any((l) => l.id == s.priceListId) ? s.priceListId : shops.defaultPriceList,
+            decoration: const InputDecoration(labelText: 'Price list (rates this customer gets)', prefixIcon: Icon(Icons.sell_rounded)),
+            items: [for (final l in shops.priceLists) DropdownMenuItem(value: l.id, child: Text(l.name))],
+            onChanged: (v) => setState(() => s.priceListId = v ?? shops.defaultPriceList),
           ),
           const Gap(),
         ],
@@ -404,7 +403,7 @@ class _ShopFormState extends State<ShopForm> {
 
 Future<void> _bulkPriceType(BuildContext context, ShopController shops) async {
   String? route;
-  var type = 'retail';
+  var type = shops.defaultPriceList;
   final ok = await showModalBottomSheet<bool>(
     context: context,
     showDragHandle: true,
@@ -412,7 +411,7 @@ Future<void> _bulkPriceType(BuildContext context, ShopController shops) async {
       builder: (c, set) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Price type for many shops', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          const Text('Price list for many shops', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
           const Gap(12),
           DropdownButtonFormField<String?>(
             initialValue: route,
@@ -424,13 +423,11 @@ Future<void> _bulkPriceType(BuildContext context, ShopController shops) async {
             onChanged: (v) => set(() => route = v),
           ),
           const Gap(12),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'wholesale', label: Text('Wholesale')),
-              ButtonSegment(value: 'retail', label: Text('Retail')),
-            ],
-            selected: {type},
-            onSelectionChanged: (v) => set(() => type = v.first),
+          DropdownButtonFormField<String>(
+            initialValue: type,
+            decoration: const InputDecoration(labelText: 'Price list'),
+            items: [for (final l in shops.priceLists) DropdownMenuItem(value: l.id, child: Text(l.name))],
+            onChanged: (v) => set(() => type = v ?? type),
           ),
           const Gap(16),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Apply')),
@@ -439,8 +436,8 @@ Future<void> _bulkPriceType(BuildContext context, ShopController shops) async {
     ),
   );
   if (ok != true) return;
-  final n = await shops.setPriceTypes(type, routeId: route);
-  if (context.mounted) showSnack(context, '$n shops set to ${type == 'retail' ? 'Retail' : 'Wholesale'} price');
+  final n = await shops.assignPriceList(type, routeId: route);
+  if (context.mounted) showSnack(context, '$n shops now on ${shops.priceListName(type)}');
 }
 
 

@@ -6,6 +6,7 @@ import '../../controllers/base_controller.dart';
 import '../../controllers/inventory_controller.dart';
 import '../../controllers/order_controller.dart';
 import '../../controllers/shop_controller.dart';
+import '../../models/price_list.dart';
 import '../../models/product.dart';
 import '../../models/user.dart';
 
@@ -238,4 +239,42 @@ class PriceModeSwitch extends StatelessWidget {
         selected: {value},
         onSelectionChanged: (s) => onChanged(s.first),
       );
+}
+
+
+/// Price list chooser: "Retail | Wholesale" switch, or a dropdown when the admin made more lists.
+class PriceListPicker extends StatelessWidget {
+  final String value; // list id in use
+  final ValueChanged<String> onChanged;
+  const PriceListPicker({super.key, required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final lists = context.watch<ShopController>().priceLists;
+    if (lists.length <= 2) {
+      return SegmentedButton<String>(
+        showSelectedIcon: false,
+        style: const ButtonStyle(visualDensity: VisualDensity.compact),
+        segments: const [
+          ButtonSegment(value: PriceList.retail, label: Text('Retail')),
+          ButtonSegment(value: PriceList.wholesale, label: Text('WS')),
+        ],
+        selected: {value == PriceList.wholesale ? PriceList.wholesale : PriceList.retail},
+        onSelectionChanged: (s) => onChanged(s.first),
+      );
+    }
+    final cur = lists.firstWhere((l) => l.id == value, orElse: () => lists.first);
+    return PopupMenuButton<String>(
+      tooltip: 'Price list',
+      onSelected: onChanged,
+      itemBuilder: (_) => [
+        for (final l in lists) CheckedPopupMenuItem(value: l.id, checked: l.id == cur.id, child: Text(l.name)),
+      ],
+      child: Chip(
+        avatar: const Icon(Icons.sell_rounded, size: 16),
+        label: Text(cur.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+        visualDensity: VisualDensity.compact,
+      ),
+    );
+  }
 }

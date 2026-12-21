@@ -4,7 +4,7 @@ const { MongoClient } = require('mongodb');
 const SYNC_COLLECTIONS = [
   'users', 'companies', 'products', 'stock_moves', 'purchases', 'routes', 'shops', 'schemes', 'orders',
   'load_sheets', 'returns', 'recoveries', 'recovery_slips', 'accounts', 'vouchers', 'pings', 'activity_logs',
-  'alerts', 'app_settings', 'deleted_log', 'van_trips',
+  'alerts', 'app_settings', 'deleted_log', 'van_trips', 'announcements',
 ];
 
 /** Collections whose `no` field is a running number reserved from the server. */

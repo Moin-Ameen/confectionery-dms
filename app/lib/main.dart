@@ -16,6 +16,7 @@ import 'controllers/shop_controller.dart';
 import 'controllers/sync_controller.dart';
 import 'controllers/tracking_controller.dart';
 import 'controllers/van_controller.dart';
+import 'controllers/announcement_controller.dart';
 import 'controllers/update_controller.dart';
 import 'controllers/user_controller.dart';
 import 'services/google_tiles.dart';
@@ -51,6 +52,7 @@ Future<void> main() async {
   final invoiceDesign = InvoiceSettingsController();
   final cleanup = CleanupController(inventory, sync);
   final vans = VanController(inventory, orders, accounts);
+  final announcements = AnnouncementController(sync, shops);
 
   await accounts.ensureChart();
   // Offline-only install: create admin/1234 right away.
@@ -82,6 +84,7 @@ Future<void> main() async {
       ChangeNotifierProvider.value(value: invoiceDesign),
       ChangeNotifierProvider.value(value: cleanup),
       ChangeNotifierProvider.value(value: vans),
+      ChangeNotifierProvider.value(value: announcements),
     ],
     child: const DistributionApp(),
   ));

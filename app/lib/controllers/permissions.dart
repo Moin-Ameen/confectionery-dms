@@ -23,6 +23,8 @@ class Scr {
   // Dispatch
   static const counterSale = 'counterSale';
   static const vanSale = 'vanSale';
+  static const announcements = 'announcements';
+  static const noOrders = 'noOrders';
   static const orders = 'orders';
   static const invoices = 'invoices';
   static const loadSheets = 'loadSheets';
@@ -62,9 +64,9 @@ class Scr {
 
   static const all = [
     dashboard, products, companies, purchases, stock, vanStock, adjust, alerts,
-    routes, shops, shopMap, creditLimits, previousBills, booking, schemes, counterSale, vanSale, orders, invoices, loadSheets, delivery, returns,
+    routes, shops, shopMap, creditLimits, previousBills, booking, schemes, counterSale, vanSale, announcements, orders, invoices, loadSheets, delivery, returns,
     recovery, slips, outstanding, chartAccounts, vouchers, ledgers, cashbook, expenses, finReports,
-    salesmanReport, performance, commission, liveMap, routeHistory, gpsAlerts, users, activityLog, invoiceDesign, backup, dataCleanup, settings, bookerCredit, bookerReport, supplierPayable, intelligence,
+    salesmanReport, performance, commission, noOrders, liveMap, routeHistory, gpsAlerts, users, activityLog, invoiceDesign, backup, dataCleanup, settings, bookerCredit, bookerReport, supplierPayable, intelligence,
   ];
 
   static const titles = {
@@ -85,6 +87,8 @@ class Scr {
     previousBills: 'Previous Bills',
     counterSale: 'Counter Sale / POS',
     vanSale: 'Van Sale',
+    announcements: 'Announcements',
+    noOrders: 'No-order visits',
     orders: 'Orders & Approval',
     invoices: 'Invoices',
     loadSheets: 'Load Sheets',
@@ -149,6 +153,7 @@ Set<String> defaultPermissions(UserRole role) {
     case UserRole.accountant:
       return _grant({
         Scr.dashboard: _v,
+        Scr.announcements: _v,
         Scr.chartAccounts: _full,
         Scr.vouchers: _full,
         Scr.ledgers: _v,
@@ -171,6 +176,7 @@ Set<String> defaultPermissions(UserRole role) {
     case UserRole.cashier:
       return _grant({
         Scr.dashboard: _v,
+        Scr.announcements: _v,
         Scr.counterSale: _va,
         Scr.vanSale: _vap, // approve van closing (cash count)
         Scr.slips: _vap,
@@ -186,6 +192,7 @@ Set<String> defaultPermissions(UserRole role) {
     case UserRole.storekeeper:
       return _grant({
         Scr.dashboard: _v,
+        Scr.announcements: _v,
         Scr.products: _vae,
         Scr.companies: _vae,
         Scr.purchases: _full,
@@ -203,6 +210,7 @@ Set<String> defaultPermissions(UserRole role) {
     case UserRole.booker:
       return _grant({
         Scr.dashboard: _v,
+        Scr.announcements: _v,
         Scr.routes: _v,
         Scr.shops: _v, // adding / editing shops only when the owner allows it (Users → permissions)
         Scr.shopMap: [PermAction.add], // can save shop location at the shop; map only if owner allows
@@ -219,6 +227,7 @@ Set<String> defaultPermissions(UserRole role) {
     case UserRole.vanSalesman:
       return _grant({
         Scr.dashboard: _v,
+        Scr.announcements: _v,
         Scr.vanSale: _vae, // own van only
         Scr.shops: _v,
         Scr.shopMap: [PermAction.add],
@@ -233,6 +242,7 @@ Set<String> defaultPermissions(UserRole role) {
     case UserRole.salesman:
       return _grant({
         Scr.dashboard: _v,
+        Scr.announcements: _v,
         Scr.shops: _v,
         Scr.shopMap: [PermAction.add],
         Scr.delivery: _vae,

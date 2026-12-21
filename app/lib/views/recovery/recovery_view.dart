@@ -89,7 +89,7 @@ class _RecoveryViewState extends State<RecoveryView> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                      'Early payment discount ${money(disc)} (bill ${bill.ageDays} days old).\n'
+                      'Scheme ${money(disc)} (bill ${bill.ageDays} days old).\n'
                       'Collect ${money(withDisc)} and the bill is fully cleared.',
                       style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.green)),
                 ),
@@ -136,7 +136,7 @@ class _RecoveryViewState extends State<RecoveryView> {
     final gotDisc = disc > 0 && res + 0.5 < bill.pending && res + disc + 0.5 >= bill.pending;
     if (mounted) {
       handleResult(context, err,
-          success: gotDisc ? 'Added – early payment discount ${money(bill.pending - res)} given' : 'Added to today\'s slip');
+          success: gotDisc ? 'Added – scheme ${money(bill.pending - res)} given' : 'Added to today\'s slip');
     }
   }
 
@@ -258,7 +258,7 @@ class _RecoveryViewState extends State<RecoveryView> {
             Text('Khata ${r.khataNo} · bill ${num0(r.billAmount)} · ${timeFmt(r.date)}',
                 style: const TextStyle(fontSize: 12, color: AppColors.muted)),
             if (r.discount > 0)
-              Text('Early payment discount ${num0(r.discount)}',
+              Text('Scheme ${num0(r.discount)}',
                   style: const TextStyle(fontSize: 12, color: AppColors.green, fontWeight: FontWeight.w600)),
           ]),
         ),

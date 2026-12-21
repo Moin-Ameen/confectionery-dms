@@ -5,6 +5,7 @@ class PingKind {
   static const orderCheckIn = 'order';
   static const recoveryCheckIn = 'recovery';
   static const visit = 'visit';
+  static const noOrder = 'noOrder'; // visited, no order – refId = shop id, label has the reason
 }
 
 class LocationPing implements BaseModel {

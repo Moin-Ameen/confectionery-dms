@@ -16,7 +16,9 @@ import '../../models/user.dart';
 import '../../controllers/permissions.dart';
 import '../../services/image_service.dart';
 import '../shell/shell_page.dart';
+import '../widgets/booker_picker.dart';
 import '../widgets/common.dart';
+import 'orders_view.dart';
 import '../widgets/product_filter.dart';
 import '../widgets/product_image.dart';
 import 'order_docs.dart';
@@ -49,13 +51,16 @@ class _CounterSaleViewState extends State<CounterSaleView> {
   Shop? _shop;
   String _q = '';
   ProductFilter _filter = ProductFilter();
-  String? _pm; // WS / Retail switch (null = admin rule)
+  String? _pm; // price list chosen on the screen (null = channel rule / customer's list)
   bool _busy = false;
 
   bool get _van => widget.vanTripId.isNotEmpty;
 
-  /// Wholesale shop → carton rates; retail shop / walk-in → per piece.
-  bool get _ctnShop => !_walkIn && _shop != null && context.read<ShopController>().ctnRates(_shop!.id);
+  String get _listNow =>
+      context.read<OrderController>().listFor(channel: _channel, shopId: _shop?.id, walkIn: _walkIn, override: _pm);
+
+  /// Carton lists (wholesale style) show carton rates; retail lists per piece.
+  bool get _ctnShop => context.read<ShopController>().priceList(_listNow).perCarton;
   String get _channel => _van ? 'van' : 'counter';
 
   /// Stock this screen sells from: the van, or the warehouse.
@@ -352,7 +357,7 @@ class _CounterSaleViewState extends State<CounterSaleView> {
     final all = inv.myProducts;
     final results = _filter.apply(context, _van ? all.where((p) => _stockOf(p) > 0).toList() : all,
         q: _q, stockOf: _stockOf, priceOf: _defaultRate);
-    final retailNow = oc.useRetail(channel: _channel, shopId: _shop?.id, walkIn: _walkIn, override: _pm);
+    final listNow = _listNow;
 
     final customer = _walkIn
         ? (_name.text.trim().isEmpty ? 'Walk-in customer' : _name.text.trim())
@@ -433,8 +438,8 @@ class _CounterSaleViewState extends State<CounterSaleView> {
                 padding: const EdgeInsets.only(top: 6),
                 child: Row(children: [
                   if (oc.canSwitchPrice)
-                    PriceModeSwitch(
-                      value: retailNow ? 'rt' : 'ws',
+                    PriceListPicker(
+                      value: listNow,
                       onChanged: (v) => setState(() => _pm = v),
                     ),
                   const SizedBox(width: 8),
@@ -818,43 +823,81 @@ class CounterSalesHistoryView extends StatefulWidget {
 }
 
 class _CounterSalesHistoryViewState extends State<CounterSalesHistoryView> {
-  DateTime _day = DateTime.now();
+  late DateTimeRange _range;
+  String _label = 'Today';
+  String _q = '';
+
+  @override
+  void initState() {
+    super.initState();
+    final n = DateTime.now();
+    final t = DateTime(n.year, n.month, n.day);
+    _range = DateTimeRange(start: t, end: t);
+  }
 
   @override
   Widget build(BuildContext context) {
     final oc = context.watch<OrderController>();
     final shops = context.watch<ShopController>();
     final me = context.watch<AuthController>().user!;
-    final k = dayKey(_day);
-    final list = oc.counterSales
-        .where((o) => dayKey(o.invoicedAt ?? o.date) == k && (me.role.isAdminLevel || o.bookerId == me.id))
-        .toList();
+    final q = _q.trim().toLowerCase();
+    final digits = q.replaceAll(RegExp(r'[^0-9]'), '').replaceFirst(RegExp(r'^0+'), '');
+    final list = oc.counterSales.where((o) {
+      if (!inDateRange(o.invoicedAt ?? o.date, _range)) return false;
+      if (!(me.role.isAdminLevel || o.bookerId == me.id)) return false;
+      if (q.isEmpty) return true;
+      final who = o.customerName.isNotEmpty ? o.customerName : shops.shopName(o.shopId);
+      return who.toLowerCase().contains(q) || o.customerPhone.contains(q) || (digits.isNotEmpty && '${o.invoiceNo}'.startsWith(digits));
+    }).toList()
+      ..sort((a, b) => (b.invoicedAt ?? b.date).compareTo(a.invoicedAt ?? a.date));
     final total = list.fold(0.0, (s, o) => s + o.net);
     final cash = list.fold(0.0, (s, o) => s + o.paidNow);
+    final udhaar = list.fold(0.0, (s, o) => s + (o.net - o.paidNow).clamp(0, double.infinity).toDouble());
+    final items = list.fold(0, (s, o) => s + o.items.length);
     return Scaffold(
-      appBar: AppBar(title: const Text('Counter sales')),
+      appBar: AppBar(title: const Text('Counter sale entries')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        DayBar(day: _day, onChanged: (d) => setState(() => _day = d)),
-        const Gap(),
         Row(children: [
-          Expanded(child: StatCard(title: 'Sales', value: money(total), icon: Icons.point_of_sale_rounded, color: AppColors.navy)),
-          const SizedBox(width: 10),
-          Expanded(child: StatCard(title: 'Received', value: money(cash), icon: Icons.payments_rounded, color: AppColors.green)),
+          Expanded(
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.date_range_rounded, size: 18),
+              label: Text(_label, overflow: TextOverflow.ellipsis),
+              onPressed: () async {
+                final r = await pickDateRangePreset(context, _label);
+                if (r == null) return;
+                final n = DateTime.now();
+                setState(() {
+                  _range = r.$1 ?? DateTimeRange(start: DateTime(2020), end: n);
+                  _label = r.$2;
+                });
+              },
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: SearchField(hint: 'Bill no / customer', onChanged: (v) => setState(() => _q = v))),
         ]),
         const Gap(),
-        if (list.isEmpty) const EmptyState(icon: Icons.receipt_long_outlined, text: 'No counter sale on this day'),
+        CardGrid(children: [
+          StatCard(title: 'Sales (${list.length} bills)', value: money(total), icon: Icons.point_of_sale_rounded, color: AppColors.navy),
+          StatCard(title: 'Received', value: money(cash), icon: Icons.payments_rounded, color: AppColors.green),
+          StatCard(title: 'Udhaar', value: money(udhaar), icon: Icons.account_balance_wallet_rounded, color: AppColors.amber),
+          StatCard(title: 'Lines sold', value: '$items', icon: Icons.inventory_2_rounded, color: AppColors.purple),
+        ]),
+        const Gap(),
+        if (list.isEmpty) const EmptyState(icon: Icons.receipt_long_outlined, text: 'No counter sale in these days'),
         for (final o in list)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: AppCard(
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => OrderDetailView(orderId: o.id))),
               child: Row(children: [
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('${o.invoiceLabel} · ${o.customerName.isNotEmpty ? o.customerName : shops.shopName(o.shopId)}',
                         style: const TextStyle(fontWeight: FontWeight.w600)),
                     Text(
-                        '${timeFmt(o.invoicedAt ?? o.date)} · ${o.items.length} items'
-                        '${o.net - o.paidNow > 0.5 ? ' · udhaar ${num0(o.net - o.paidNow)}' : ''}',
+                        '${dateTimeFmt(o.invoicedAt ?? o.date)} · ${o.items.length} items'
+                        '${o.net - o.paidNow > 0.5 ? ' · udhaar ${num0(o.net - o.paidNow)}' : ' · paid'}',
                         style: const TextStyle(fontSize: 12, color: AppColors.muted)),
                   ]),
                 ),

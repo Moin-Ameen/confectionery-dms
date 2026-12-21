@@ -155,7 +155,7 @@ class SlipDetailView extends StatelessWidget {
       totals: [
         MapEntry('Total (${sum.bills} bills)', money(sum.totalBill)),
         MapEntry('Recovered', money(sum.totalRecovered)),
-        if (sum.totalDiscount > 0) MapEntry('Early payment discount', money(sum.totalDiscount)),
+        if (sum.totalDiscount > 0) MapEntry('Scheme', money(sum.totalDiscount)),
         MapEntry('Baqi on these bills', money(sum.pending)),
         MapEntry('Total pending (all bills)', money(shops.pendingOfUser(s.salesmanId))),
         if (s.status != SlipStatus.open) MapEntry('Cash handed', money(s.cashHanded)),
@@ -233,7 +233,7 @@ class SlipDetailView extends StatelessWidget {
           child: Column(children: [
             _totalRow('Bills on this slip (${sum.bills})', money(sum.totalBill)),
             _totalRow('Recovered', money(sum.totalRecovered)),
-            if (sum.totalDiscount > 0) _totalRow('Early payment discount', money(sum.totalDiscount)),
+            if (sum.totalDiscount > 0) _totalRow('Scheme', money(sum.totalDiscount)),
             _totalRow('Baqi on these bills', money(sum.pending)),
             const Divider(color: Colors.white24, height: 18),
             _totalRow('${users.nameOf(s.salesmanId)} – total pending (all bills)', money(totalPending), big: true),

@@ -290,6 +290,37 @@ class TrackingController extends BaseController {
 
   List<LocationPing> get pings => db.all(Col.pings).map(LocationPing.fromMap).toList();
 
+  static const noOrderReasons = ['Stock (maal) hai', 'Shop band hai', 'Paise nahi', 'Baad mein order dega', 'Owner nahi tha', 'Rate ka masla'];
+
+  /// Booker visited the shop but got no order: reason + GPS saved (works offline).
+  Future<String?> noOrder(String shopId, String shopName, String reason) async {
+    if (reason.trim().isEmpty) return 'Choose a reason';
+    final pos = await _gps.current();
+    await db.put(
+      Col.pings,
+      LocationPing(
+        id: newId(),
+        userId: Session.userId,
+        lat: pos?.latitude ?? 0,
+        lng: pos?.longitude ?? 0,
+        kind: PingKind.noOrder,
+        refId: shopId,
+        label: 'No order – $shopName: ${reason.trim()}',
+      ).toMap(),
+    );
+    await log('no order', 'Visit', refId: shopId, details: '$shopName – ${reason.trim()}');
+    changed();
+    return null;
+  }
+
+  /// No-order visits (newest first); field users see their own.
+  List<LocationPing> noOrderVisits() {
+    final u = Session.user;
+    final l = pings.where((p) => p.kind == PingKind.noOrder && (u == null || !u.role.isField || p.userId == u.id)).toList();
+    l.sort((a, b) => b.time.compareTo(a.time));
+    return l;
+  }
+
   /// Metres from the phone to a point right now (null = no GPS).
   Future<double?> distanceTo(double lat, double lng) async {
     final pos = await _gps.current();
