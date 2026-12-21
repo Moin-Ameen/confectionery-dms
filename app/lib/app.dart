@@ -26,6 +26,7 @@ class DistributionApp extends StatelessWidget {
         themeMode: mode,
         // Phones with a very large system font broke card layouts – keep text readable but bounded.
         builder: (context, child) {
+          AppColors.dark = Theme.of(context).brightness == Brightness.dark; // readable navy texts in dark mode
           final mq = MediaQuery.of(context);
           return MediaQuery(
             data: mq.copyWith(textScaler: mq.textScaler.clamp(minScaleFactor: 0.9, maxScaleFactor: 1.1)),

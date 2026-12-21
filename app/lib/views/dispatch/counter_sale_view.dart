@@ -322,7 +322,7 @@ class _CounterSaleViewState extends State<CounterSaleView> {
                     child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                       const Text('Total', style: TextStyle(fontSize: 12, color: AppColors.muted)),
                       FittedBox(
-                          child: Text(money(total), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.navy))),
+                          child: Text(money(total), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.ink))),
                     ]),
                   ),
                   FilledButton.icon(
@@ -394,7 +394,7 @@ class _CounterSaleViewState extends State<CounterSaleView> {
                       radius: 18,
                       backgroundColor: (_walkIn ? AppColors.green : AppColors.navy).withValues(alpha: 0.12),
                       child: Icon(_walkIn ? Icons.person_rounded : Icons.storefront_rounded,
-                          color: _walkIn ? AppColors.green : AppColors.navy, size: 20),
+                          color: _walkIn ? AppColors.green : AppColors.ink, size: 20),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -507,7 +507,7 @@ class _CounterSaleViewState extends State<CounterSaleView> {
                               style: const TextStyle(fontSize: 12, color: AppColors.muted), overflow: TextOverflow.ellipsis),
                           FittedBox(
                             child: Text(money(total),
-                                style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                                style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: AppColors.ink)),
                           ),
                         ]),
                       ),
@@ -745,7 +745,7 @@ class _ProductCard extends StatelessWidget {
                       child: IconButton(
                         visualDensity: VisualDensity.compact,
                         tooltip: 'Add photo',
-                        icon: const Icon(Icons.add_a_photo_rounded, size: 18, color: AppColors.navy),
+                        icon: Icon(Icons.add_a_photo_rounded, size: 18, color: AppColors.ink),
                         onPressed: onPhoto,
                       ),
                     ),
@@ -783,7 +783,7 @@ class _ProductCard extends StatelessWidget {
                               alignment: Alignment.centerLeft,
                               fit: BoxFit.scaleDown,
                               child: Text('${AppConfig.currency} ${rateLabel(rate, ws: ctnShop, piecesPerCarton: p.piecesPerCarton)}',
-                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.navy)),
+                                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.ink)),
                             ),
                           ),
                           Icon(Icons.add_circle_rounded, color: out ? AppColors.muted : AppColors.green, size: 28),

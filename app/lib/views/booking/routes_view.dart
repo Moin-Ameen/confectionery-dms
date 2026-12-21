@@ -49,7 +49,7 @@ class RoutesView extends StatelessWidget {
                           ),
                           child: Text(d,
                               style: TextStyle(
-                                  fontSize: 12, fontWeight: FontWeight.w700, color: d == today ? Colors.white : AppColors.navy)),
+                                  fontSize: 12, fontWeight: FontWeight.w700, color: d == today ? Colors.white : AppColors.ink)),
                         ),
                         const SizedBox(width: 10),
                         Expanded(

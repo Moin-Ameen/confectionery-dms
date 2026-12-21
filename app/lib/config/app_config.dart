@@ -36,6 +36,15 @@ class AppColors {
   static const Color text = Color(0xFF1B2A41);
   static const Color muted = Color(0xFF7A8AA3);
 
+  /// Set by the app when dark mode is on.
+  static bool dark = false;
+
+  /// Navy text / icons that stay readable in dark mode (light blue there).
+  static Color get ink => dark ? const Color(0xFFBFD4FF) : navy;
+
+  /// Main text colour that also works in dark mode.
+  static Color get ink2 => dark ? const Color(0xFFE6ECF5) : text;
+
   static const LinearGradient primaryGradient = LinearGradient(
     colors: [navy, Color(0xFF1E5AA8)],
     begin: Alignment.topLeft,

@@ -260,7 +260,7 @@ class _BookerHistoryViewState extends State<BookerHistoryView> {
                         'old' => Icons.history_edu_rounded,
                         _ => Icons.receipt_long_rounded,
                       },
-                      color: r.amount < 0 ? AppColors.green : (r.kind == 'return' ? AppColors.purple : AppColors.navy),
+                      color: r.amount < 0 ? AppColors.green : (r.kind == 'return' ? AppColors.purple : AppColors.ink),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -277,7 +277,7 @@ class _BookerHistoryViewState extends State<BookerHistoryView> {
                             : '${r.amount > 0 ? '+' : '−'}${num0(r.amount.abs())}',
                         style: TextStyle(
                           fontWeight: FontWeight.w700,
-                          color: r.amount < 0 ? AppColors.green : (r.kind == 'return' ? AppColors.purple : AppColors.navy),
+                          color: r.amount < 0 ? AppColors.green : (r.kind == 'return' ? AppColors.purple : AppColors.ink),
                         ),
                       ),
                       if (r.kind != 'return')

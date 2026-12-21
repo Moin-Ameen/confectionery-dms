@@ -151,7 +151,7 @@ class _InvoicesViewState extends State<InvoicesView> {
                       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => OrderDetailView(orderId: o.id))),
                       child: Column(children: [
                         Row(children: [
-                          Text(o.invoiceLabel, style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+                          Text(o.invoiceLabel, style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.ink)),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(shops.shopName(o.shopId),

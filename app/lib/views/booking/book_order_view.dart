@@ -362,7 +362,7 @@ class _BookOrderViewState extends State<BookOrderView> {
                     Expanded(
                       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                         const Text('Total', style: TextStyle(fontSize: 12, color: AppColors.muted)),
-                        FittedBox(child: Text(money(total), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.navy))),
+                        FittedBox(child: Text(money(total), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.ink))),
                       ]),
                     ),
                     FilledButton.icon(
@@ -615,7 +615,7 @@ class _BookOrderViewState extends State<BookOrderView> {
                             tween: Tween(end: total),
                             duration: const Duration(milliseconds: 350),
                             builder: (_, v, __) => FittedBox(
-                              child: Text(money(v), style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: AppColors.navy)),
+                              child: Text(money(v), style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: AppColors.ink)),
                             ),
                           ),
                         ]),
@@ -781,10 +781,10 @@ class _BookCard extends StatelessWidget {
                               : '$priceLabel ${rateLabel(rate, ws: ctnRate, piecesPerCarton: product.piecesPerCarton)}',
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                              fontSize: 12, fontWeight: FontWeight.w700, color: rateChanged ? AppColors.purple : AppColors.navy)),
+                              fontSize: 12, fontWeight: FontWeight.w700, color: rateChanged ? AppColors.purple : AppColors.ink)),
                     ),
                     const SizedBox(width: 3),
-                    Icon(Icons.edit_rounded, size: 12, color: rateChanged ? AppColors.purple : AppColors.navy),
+                    Icon(Icons.edit_rounded, size: 12, color: rateChanged ? AppColors.purple : AppColors.ink),
                   ]),
                 ),
               ),
@@ -802,7 +802,7 @@ class _BookCard extends StatelessWidget {
                             },
                             child: Center(
                               child: FittedBox(
-                                child: Text(num0(amount), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.navy)),
+                                child: Text(num0(amount), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppColors.ink)),
                               ),
                             ),
                           ),

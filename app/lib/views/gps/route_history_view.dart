@@ -503,7 +503,7 @@ class _RouteHistoryViewState extends State<RouteHistoryView> {
                                   style: const TextStyle(fontSize: 12, color: AppColors.muted), maxLines: 2, overflow: TextOverflow.ellipsis),
                             ]),
                           ),
-                          Text(_dur(s.stay), style: TextStyle(fontWeight: FontWeight.w700, color: s.long ? AppColors.red : AppColors.text)),
+                          Text(_dur(s.stay), style: TextStyle(fontWeight: FontWeight.w700, color: s.long ? AppColors.red : AppColors.ink2)),
                         ]),
                       ),
                     ),
@@ -638,7 +638,7 @@ class _RouteHistoryViewState extends State<RouteHistoryView> {
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('Details', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
               const Gap(10),
-              _row(const Icon(Icons.warehouse_rounded, color: AppColors.navy), 'Starting point (warehouse) – riders leave and come back here'),
+              _row(Icon(Icons.warehouse_rounded, color: AppColors.ink), 'Starting point (warehouse) – riders leave and come back here'),
               _row(const _Letter('A', AppColors.green), 'First GPS reading of the day'),
               _row(const _Letter('B', AppColors.red), 'Last GPS reading'),
               _row(const _NumDot(n: 1, long: false), 'Stop (2+ minutes) with time and shop name'),

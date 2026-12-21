@@ -200,7 +200,7 @@ class _BackupViewState extends State<BackupView> {
                   padding: const EdgeInsets.only(bottom: 8),
                   child: AppCard(
                     child: Row(children: [
-                      const Icon(Icons.inventory_2_rounded, color: AppColors.navy),
+                      Icon(Icons.inventory_2_rounded, color: AppColors.ink),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

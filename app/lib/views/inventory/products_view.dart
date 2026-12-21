@@ -116,11 +116,11 @@ class _ProductsViewState extends State<ProductsView> {
                       return Padding(
                         padding: EdgeInsets.only(top: i == 0 ? 0 : 8),
                         child: Row(children: [
-                          const Icon(Icons.business_rounded, size: 16, color: AppColors.navy),
+                          Icon(Icons.business_rounded, size: 16, color: AppColors.ink),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(inv.companyName(r),
-                                style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.navy)),
+                                style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.ink)),
                           ),
                           Text('$n', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
                         ]),

@@ -133,7 +133,7 @@ class _DeleteTabState extends State<_DeleteTab> {
               value: m.$1,
               groupValue: _mode,
               onChanged: (v) => setState(() => _mode = v!),
-              secondary: Icon(m.$2, color: m.$1 == CleanupMode.resetAll ? AppColors.red : AppColors.navy),
+              secondary: Icon(m.$2, color: m.$1 == CleanupMode.resetAll ? AppColors.red : AppColors.ink),
               title: Text(m.$3, style: const TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text(m.$4, style: const TextStyle(fontSize: 12)),
             ),
