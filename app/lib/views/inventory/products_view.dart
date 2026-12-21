@@ -34,10 +34,10 @@ class _ProductsViewState extends State<ProductsView> {
     final inv = context.watch<InventoryController>();
     final auth = context.watch<AuthController>();
     final shopsC = context.watch<ShopController>();
-    final list = shopsC.priceList(_pm);
+    final plist = shopsC.priceList(_pm);
     double price(Product p) => shopsC.listRate(p, _pm);
     String shown(Product p) =>
-        '${list.builtIn ? (list.id == PriceList.retail ? 'Retail' : 'WS') : list.name} ${rateLabel(price(p), ws: list.perCarton, piecesPerCarton: p.piecesPerCarton)}';
+        '${plist.builtIn ? (plist.id == PriceList.retail ? 'Retail' : 'WS') : plist.name} ${rateLabel(price(p), ws: plist.perCarton, piecesPerCarton: p.piecesPerCarton)}';
     final list = _filter.apply(context, inv.products, q: _q, stockOf: (p) => inv.warehouseQty(p.id), priceOf: price);
     // company-wise groups (when sorted by name)
     final grouped = _filter.sort == 'name';
