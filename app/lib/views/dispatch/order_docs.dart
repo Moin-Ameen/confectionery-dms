@@ -94,13 +94,31 @@ PrintDoc orderDoc(BuildContext context, SaleOrder o, {InvoiceSettings? settings}
   }
   final qtyTotal = [if (tCtn > 0) '$tCtn ctn', if (tBox > 0) '$tBox box', if (tPcs > 0 || (tCtn == 0 && tBox == 0)) '$tPcs pcs'].join(' ');
   final itemsCount = o.items.length;
+  // column totals: each rate column is summed in the same unit it is shown in
+  // (per carton for wholesale shops, per piece otherwise), so
+  // Price total - Discount total = Final rate total
+  double unit(OrderItem i, double perPiece) {
+    final p = inv.product(i.productId);
+    return ctnShop && p != null && p.piecesPerCarton > 1 ? perPiece * p.piecesPerCarton : perPiece;
+  }
+
+  String colSum(double v) => ctnShop ? num3(v) : num2(v);
+  final tPrice = o.items.fold(0.0, (t, i) => t + unit(i, lp(i)));
+  final tFinal = o.items.fold(0.0, (t, i) => t + unit(i, finalRate(i)));
+  final tRate = o.items.fold(0.0, (t, i) => t + unit(i, i.rate));
+  final tDisc = tPrice - tFinal;
+  final schemeDiscAmt = o.items.fold(0.0, (t, i) => t + i.qty * i.rate * i.discountPct / 100);
   final footerRow = <String>[
     'Total ($itemsCount items)',
     qtyTotal,
     if (s.showFreeCol) '$tFree',
-    if (detail) ...['', '', ''] else ...[
-      if (s.showRateCol) '',
-      if (s.showDiscCol) '',
+    if (detail) ...[
+      colSum(tPrice),
+      tDisc > 0.0001 ? '-${colSum(tDisc)}' : '0',
+      colSum(tFinal),
+    ] else ...[
+      if (s.showRateCol) colSum(tRate),
+      if (s.showDiscCol) schemeDiscAmt > 0.5 ? '-${num0(schemeDiscAmt)}' : '0',
     ],
     num0(o.items.fold(0.0, (t, i) => t + i.amount)),
   ];
