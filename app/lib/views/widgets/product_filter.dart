@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../config/app_config.dart';
@@ -248,33 +249,56 @@ class PriceListPicker extends StatelessWidget {
   final ValueChanged<String> onChanged;
   const PriceListPicker({super.key, required this.value, required this.onChanged});
 
+  // A small, discreet round button: shows only a letter (R / W, or the first
+  // letter of a custom list) so a customer looking at the screen can't tell
+  // which rate is in use. One tap switches Retail <-> Wholesale.
+  Widget _dot(String letter, Color c, String tip) => Tooltip(
+        message: tip,
+        child: Container(
+          width: 34,
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: c.withValues(alpha: 0.16),
+            border: Border.all(color: c.withValues(alpha: 0.55), width: 1.4),
+          ),
+          child: Text(letter, style: TextStyle(color: c, fontWeight: FontWeight.w800, fontSize: 14)),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final lists = context.watch<ShopController>().priceLists;
     if (lists.length <= 2) {
-      return SegmentedButton<String>(
-        showSelectedIcon: false,
-        style: const ButtonStyle(visualDensity: VisualDensity.compact),
-        segments: const [
-          ButtonSegment(value: PriceList.retail, label: Text('Retail')),
-          ButtonSegment(value: PriceList.wholesale, label: Text('WS')),
-        ],
-        selected: {value == PriceList.wholesale ? PriceList.wholesale : PriceList.retail},
-        onSelectionChanged: (s) => onChanged(s.first),
+      final ws = value == PriceList.wholesale;
+      return InkWell(
+        customBorder: const CircleBorder(),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onChanged(ws ? PriceList.retail : PriceList.wholesale);
+        },
+        child: ws ? _dot('W', AppColors.amber, 'Wholesale – tap for Retail') : _dot('R', AppColors.teal, 'Retail – tap for Wholesale'),
       );
     }
     final cur = lists.firstWhere((l) => l.id == value, orElse: () => lists.first);
+    final letter = cur.id == PriceList.wholesale
+        ? 'W'
+        : cur.id == PriceList.retail
+            ? 'R'
+            : (cur.name.trim().isEmpty ? '?' : cur.name.trim()[0].toUpperCase());
+    final color = cur.id == PriceList.wholesale
+        ? AppColors.amber
+        : cur.id == PriceList.retail
+            ? AppColors.teal
+            : AppColors.purple;
     return PopupMenuButton<String>(
       tooltip: 'Price list',
       onSelected: onChanged,
       itemBuilder: (_) => [
         for (final l in lists) CheckedPopupMenuItem(value: l.id, checked: l.id == cur.id, child: Text(l.name)),
       ],
-      child: Chip(
-        avatar: const Icon(Icons.sell_rounded, size: 16),
-        label: Text(cur.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-        visualDensity: VisualDensity.compact,
-      ),
+      child: _dot(letter, color, cur.name),
     );
   }
 }

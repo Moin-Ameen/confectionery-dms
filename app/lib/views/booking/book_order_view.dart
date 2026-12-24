@@ -778,7 +778,7 @@ class _BookCard extends StatelessWidget {
                       child: Text(
                           rateChanged
                               ? 'Rate ${rateLabel(rate, ws: ctnRate, piecesPerCarton: product.piecesPerCarton)}'
-                              : '$priceLabel ${rateLabel(rate, ws: ctnRate, piecesPerCarton: product.piecesPerCarton)}',
+                              : 'Rs ${rateLabel(rate, ws: ctnRate, piecesPerCarton: product.piecesPerCarton)}',
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                               fontSize: 12, fontWeight: FontWeight.w700, color: rateChanged ? AppColors.purple : AppColors.ink)),
