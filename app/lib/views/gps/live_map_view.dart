@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/retry.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 
@@ -21,14 +23,30 @@ final defaultCenter = LatLng(24.8607, 67.0011); // Karachi
 
 const _ua = 'com.cashlifypos.confectionery_distribution';
 
+/// OpenStreetMap blocks apps that do not identify themselves properly (grey / blocked tiles).
+/// Every map request therefore carries an app User-Agent with a contact and a Referer, as the
+/// OSM tile usage policy asks. flutter_map 8 also keeps downloaded tiles in a disk cache, so
+/// areas already seen open fast and work with a weak signal.
+const mapHeaders = {
+  'User-Agent': 'CashlifyDistribution/1.0 (+https://cashlifypos.com; info@cashlifypos.com) $_ua',
+  'Referer': 'https://cashlifypos.com/',
+};
+
+/// One shared HTTP client for all map layers (not closed when a map screen is left).
+final http.Client _mapClient = RetryClient(http.Client());
+
+NetworkTileProvider mapTileProvider([Map<String, String> extra = const {}]) =>
+    NetworkTileProvider(headers: {...mapHeaders, ...extra}, httpClient: _mapClient, silenceExceptions: true);
+
 /// Street map: OpenStreetMap (full detail down to street level everywhere, incl. small towns).
-/// If OpenStreetMap refuses, Esri World Street Map is used instead.
+/// If OpenStreetMap refuses a tile, Esri World Street Map is used for that tile instead.
 TileLayer osmTiles() => TileLayer(
       urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
       maxZoom: 20,
       maxNativeZoom: 19,
       fallbackUrl: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
       userAgentPackageName: _ua,
+      tileProvider: mapTileProvider(),
     );
 
 /// Satellite with road and place names on top (Esri World Imagery + reference layers).
@@ -40,12 +58,14 @@ List<Widget> satelliteLayers() => [
         maxZoom: 20,
         maxNativeZoom: 17,
         userAgentPackageName: _ua,
+        tileProvider: mapTileProvider(),
       ),
       TileLayer(
         urlTemplate: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
         maxZoom: 20,
         maxNativeZoom: 16,
         userAgentPackageName: _ua,
+        tileProvider: mapTileProvider(),
       ),
       TileLayer(
         urlTemplate:
@@ -53,6 +73,7 @@ List<Widget> satelliteLayers() => [
         maxZoom: 20,
         maxNativeZoom: 16,
         userAgentPackageName: _ua,
+        tileProvider: mapTileProvider(),
       ),
     ];
 

@@ -21,6 +21,8 @@ class GoogleTiles {
 
   bool get hasKey => _key.isNotEmpty;
 
+  final http.Client _client = http.Client(); // shared, never closed by a map screen
+
   String? _road; // session tokens
   String? _sat;
   final ValueNotifier<int> ready = ValueNotifier(0); // bumps when sessions arrive → maps rebuild
@@ -77,7 +79,7 @@ class GoogleTiles {
         urlTemplate: 'https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session=$session&key=$_key',
         maxZoom: 21,
         maxNativeZoom: maxNative,
-        tileProvider: NetworkTileProvider(headers: headers),
+        tileProvider: NetworkTileProvider(headers: headers, httpClient: _client, silenceExceptions: true),
       );
 
   TileLayer? road() => _road == null ? null : _layer(_road!, maxNative: 21);
